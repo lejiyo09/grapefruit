@@ -5,6 +5,7 @@ import { type Table, makeTable } from '../core/table';
 import { formatNumber } from '../core/stats';
 import type { LearnerSpec, LearnerType, Model } from '../ml/models';
 import { describeModel } from '../ml/models';
+import type { PPStep } from '../ml/preprocess';
 import { type TreeNode, treeDepth, treeSize } from '../ml/tree';
 import { h } from '../ui/dom';
 import { box, checkbox, combo, note, radio, spin, textInput, emptyMain, row } from '../ui/controls';
@@ -38,13 +39,15 @@ function learnerWidget<S extends object>(o: LearnerWidgetOpts<S>): void {
     abbr: o.abbr,
     description: o.description,
     keywords: o.keywords,
-    inputs: [{ id: 'data', name: 'Data', type: 'Data', default: true }],
+    // Orange 학습기 위젯 입력: Data, Preprocessor
+    inputs: [{ id: 'data', name: 'Data', type: 'Data', default: true }, { id: 'preprocessor', name: 'Preprocessor', type: 'Preprocessor' }],
     outputs: [{ id: 'learner', name: 'Learner', type: 'Learner', default: true }, { id: 'model', name: 'Model', type: 'Model' }, ...(o.extraOutputs ?? [])],
     windowSize: o.main ? [760, 520] : [420, 520],
     controlsOnly: !o.main,
     defaultSettings: () => ({ learnerName: o.name, ...structuredClone(o.defaults) }),
     async execute(inputs, s: S & { learnerName: string }, ctx) {
-      const spec: LearnerSpec = { type: o.learner, name: s.learnerName || o.name, params: o.params(s) };
+      const pp = inputs.preprocessor as { steps: PPStep[] } | null;
+      const spec: LearnerSpec = { type: o.learner, name: s.learnerName || o.name, params: o.params(s), ...(pp?.steps.length ? { preprocessors: pp.steps } : {}) };
       const data = tableInput(inputs.data);
       if (!data) return { outputs: { learner: spec, model: null } };
       const model = await ctx.compute<Model>('fit', { learner: spec, data });

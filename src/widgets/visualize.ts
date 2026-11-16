@@ -307,24 +307,41 @@ registerWidget({
   description: '수치형 변수의 사분위수 상자 그림(그룹 비교 + t-검정/ANOVA), 범주형 변수의 비율 막대(카이제곱 검정).',
   keywords: ['box', 'whisker', 'anova', '상자'],
   inputs: [{ id: 'data', name: 'Data', type: 'Data', default: true }],
-  outputs: [],
+  // Orange: Selected Data(기본), Data(선택 여부 열 추가)
+  outputs: [{ id: 'selected', name: 'Selected Data', type: 'Data', default: true }, { id: 'annotated', name: 'Data', type: 'Data' }],
   windowSize: [860, 540],
-  defaultSettings: () => ({ variable: '', group: '\u0000class', showMean: true }),
-  execute(inputs, _s, ctx) {
-    if (!tableInput(inputs.data)) return waiting(ctx);
-    return { outputs: {} };
+  defaultSettings: () => ({ variable: '', group: '\u0000class', showMean: true, selection: [] as string[] }),
+  execute(inputs, s: BoxSettings, ctx) {
+    const t = tableInput(inputs.data);
+    if (!t) return waiting(ctx);
+    const { c, gc, vName, gName } = boxColumns(t, s);
+    // 변수나 그룹을 바꾸면 이전 선택은 쓰지 않는다
+    const sel = new Set(s.selectionFor === `${vName}|${gName}` ? s.selection ?? [] : []);
+    const rows: number[] = [];
+    if (c && sel.size) for (let i = 0; i < t.nRows; i++) {
+      const g = gc ? (gc.data[i] as number) : 0;
+      const v = c.data[i] as number;
+      if (Number.isNaN(g) || Number.isNaN(v)) continue;
+      if (sel.has(isCont(c) ? `${g}` : `${g}:${v}`)) rows.push(i);
+    }
+    return { outputs: selectionOutputs(t, rows) };
   },
   render({ controls, main }, api) {
     const t = tableInput(api.inputs.data);
     if (!t) { emptyMain(main, '입력 데이터가 없습니다.'); return; }
-    const s = api.settings as { variable: string; group: string; showMean: boolean };
-    const vName = nearestName(t, s.variable, (c) => isNum(c) && c !== t.classVar, 0) || nearestName(t, s.variable, isNum, 0);
-    const gName = s.group === '\u0000class' ? (t.classVar && isDisc(t.classVar) ? t.classVar.variable.name : '') : s.group;
+    const s = api.settings as BoxSettings;
+    const { vName, gName } = boxColumns(t, s);
+    const sel = new Set(s.selectionFor === `${vName}|${gName}` ? s.selection ?? [] : []);
+    /** 클릭 위치 → 선택 키 */
+    let hit: ((x: number, y: number) => string | null) | null = null;
+    let plotCanvas: HTMLCanvasElement | null = null;
     controls.appendChild(box('변수', varCombo(api, 'variable', null, t, isNum)));
     (controls.querySelector('select') as HTMLSelectElement).value = vName;
     const gEl = varCombo(api, 'group', '그룹', t, isDisc, { none: '(그룹 없음)' });
     (gEl.querySelector('select') as HTMLSelectElement).value = gName;
     controls.appendChild(box('하위 그룹', gEl, checkbox(api, 'showMean', '평균 ± 표준편차 표시', { rerun: false })));
+    controls.appendChild(box('선택', h('div', { class: 'info-text' }, `${sel.size}개 선택`), button('선택 해제', () => api.update({ selection: [] })),
+      note('상자(범주형은 막대 조각)를 클릭하면 그 행들을 Selected Data로 출력합니다. Shift+클릭: 추가')));
     controls.querySelectorAll('input[type=checkbox]').forEach((el) => el.addEventListener('change', () => api.rerender()));
     const c = findColumn(t, vName);
     if (!c) return;
@@ -370,7 +387,14 @@ registerWidget({
         }
         ctx.fillStyle = p.fg; ctx.textAlign = 'left'; ctx.textBaseline = 'bottom';
         ctx.fillText(`중앙값 ${formatNumber(q2)} · n=${vals.length}`, sx(q3) + 6, yc - 2);
+        if (sel.has(`${g}`)) { ctx.strokeStyle = '#ffd34d'; ctx.lineWidth = 3; ctx.strokeRect(p.m.l + 2, yc - bh / 2 - 6, p.pw - 4, bh + 14); }
       });
+      plotCanvas = p.canvas;
+      hit = (x, y) => {
+        if (x < p.m.l || x > p.m.l + p.pw || y < p.m.t || y > p.m.t + p.ph) return null;
+        const g = G - 1 - Math.floor(((y - p.m.t) / p.ph) * G);
+        return g >= 0 && g < G && groups[g]?.length ? `${g}` : null;
+      };
       // 검정: 2그룹 t-검정(Welch 아님, Orange는 scipy.stats.ttest_ind 기본=등분산), 3그룹 이상 ANOVA
       const nonEmpty = groups.filter((g) => g.length > 1);
       if (gc && nonEmpty.length === 2) {
@@ -409,9 +433,22 @@ registerWidget({
         r.forEach((v, k) => {
           ctx.fillStyle = discreteColor(k, 0.85);
           ctx.fillRect(sx(acc / tot), yc - bh / 2, sx((acc + v) / tot) - sx(acc / tot), bh);
+          if (v && sel.has(`${g}:${k}`)) { ctx.strokeStyle = '#ffd34d'; ctx.lineWidth = 3; ctx.strokeRect(sx(acc / tot) + 1.5, yc - bh / 2 + 1.5, sx((acc + v) / tot) - sx(acc / tot) - 3, bh - 3); }
           acc += v;
         });
       });
+      plotCanvas = p.canvas;
+      hit = (x, y) => {
+        if (x < p.m.l || x > p.m.l + p.pw || y < p.m.t || y > p.m.t + p.ph) return null;
+        const g = G - 1 - Math.floor(((y - p.m.t) / p.ph) * G);
+        const r = table[g];
+        if (!r) return null;
+        const tot = r.reduce((a, b) => a + b, 0);
+        const f = (x - p.m.l) / p.pw;
+        let acc = 0;
+        for (let k = 0; k < K; k++) { acc += r[k] / (tot || 1); if (f <= acc && r[k]) return `${g}:${k}`; }
+        return null;
+      };
       p.legend(c.variable.values!.map((v, i) => ({ label: v, color: discreteColor(i) })));
       if (gc) {
         const rowT = table.map((r) => r.reduce((a, b) => a + b, 0));
@@ -427,8 +464,28 @@ registerWidget({
       }
     }
     main.appendChild(stat);
+    if (plotCanvas && hit) {
+      const cv = plotCanvas, fn = hit;
+      cv.style.cursor = 'pointer';
+      cv.addEventListener('click', (ev) => {
+        const b = cv.getBoundingClientRect();
+        const key = fn(ev.clientX - b.left, ev.clientY - b.top);
+        const next = ev.shiftKey ? new Set(sel) : new Set<string>();
+        if (key) { if (ev.shiftKey && next.has(key)) next.delete(key); else next.add(key); }
+        api.update({ selection: [...next], selectionFor: `${vName}|${gName}` });
+      });
+    }
   },
 });
+
+interface BoxSettings { variable: string; group: string; showMean: boolean; selection: string[]; selectionFor?: string }
+
+/** Box Plot이 그리는 변수와 그룹 열(설정이 비어 있으면 Orange처럼 첫 특징 / 목표 변수) */
+function boxColumns(t: Table, s: BoxSettings) {
+  const vName = nearestName(t, s.variable, (c) => isNum(c) && c !== t.classVar, 0) || nearestName(t, s.variable, isNum, 0);
+  const gName = s.group === '\u0000class' ? (t.classVar && isDisc(t.classVar) ? t.classVar.variable.name : '') : s.group;
+  return { vName, gName, c: findColumn(t, vName), gc: gName ? findColumn(t, gName) : undefined };
+}
 
 // ------------------------------------------------------------------ Correlations
 interface CorrRow { a: string; b: string; r: number; p: number; fdr: number }

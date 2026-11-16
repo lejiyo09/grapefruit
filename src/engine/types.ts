@@ -1,6 +1,6 @@
 /** 위젯 정의와 실행 컨텍스트 타입 */
 
-export type PortType = 'Data' | 'Learner' | 'Model' | 'Results' | 'Distances';
+export type PortType = 'Data' | 'Learner' | 'Model' | 'Results' | 'Distances' | 'Preprocessor';
 
 export interface PortDef {
   id: string;

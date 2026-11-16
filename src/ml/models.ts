@@ -8,6 +8,7 @@ import { type Encoder, type Target, type TargetKind, encode, fitEncoder, getTarg
 import { type FeatureDesc, type TreeNode, buildTree, describeFeatures, featureColumns, findLeaf } from './tree';
 import { lbfgs, choleskySolve } from './optimize';
 import { Rng, range } from './random';
+import { type PPStep, type FittedStep, fitPipeline, applyPipeline } from './preprocess';
 import { type MLPNet, type Activation, type Solver, trainMLP, predictMLP, parseHidden } from './mlp';
 
 export type LearnerType = 'constant' | 'knn' | 'tree' | 'forest' | 'logreg' | 'linreg' | 'naivebayes' | 'mlp';
@@ -16,12 +17,16 @@ export interface LearnerSpec {
   type: LearnerType;
   name: string;
   params: Record<string, unknown>;
+  /** Preprocess 위젯에서 온 전처리 단계(학습 데이터에 맞춘 뒤 예측 데이터에 같은 변환 적용) */
+  preprocessors?: PPStep[];
 }
 
 export interface ModelBase {
   learner: LearnerSpec;
   target: { kind: TargetKind; name: string; classValues?: string[] };
   nTrain: number;
+  /** 학습 데이터에 맞춘 전처리(있으면 예측 전에 적용) */
+  pp?: FittedStep[];
 }
 
 export type Model = ModelBase & (
@@ -52,6 +57,14 @@ export function supports(type: LearnerType, kind: TargetKind): boolean {
 }
 
 export function fit(spec: LearnerSpec, data: Table, opts: FitOptions = {}): Model {
+  if (!spec.preprocessors?.length) return fitCore(spec, data, opts);
+  // Orange Learner.preprocess: 학습 데이터에만 맞추고, 모델은 같은 변환으로 새 데이터를 바꾼다
+  const { fitted, data: pre } = fitPipeline(spec.preprocessors, data);
+  if (!pre.attributes.length) throw new Error('전처리 후 남은 특징이 없습니다. Preprocess 설정을 확인하세요.');
+  return { ...fitCore(spec, pre, opts), pp: fitted };
+}
+
+function fitCore(spec: LearnerSpec, data: Table, opts: FitOptions): Model {
   const target0 = getTarget(data);
   if (!supports(spec.type, target0.kind)) {
     throw new Error(`${spec.name}은(는) ${target0.kind === 'classification' ? '분류' : '회귀'} 문제를 지원하지 않습니다.`);
@@ -347,6 +360,10 @@ export function splitEqFreq(col: ArrayLike<number>, n: number): number[] {
 
 // ---------- 예측 ----------
 export function predict(model: Model, data: Table): Prediction {
+  return predictCore(model, model.pp ? applyPipeline(model.pp, data) : data);
+}
+
+function predictCore(model: Model, data: Table): Prediction {
   const n = data.nRows;
   const isCls = model.target.kind === 'classification';
   const K = isCls ? model.target.classValues!.length : 0;

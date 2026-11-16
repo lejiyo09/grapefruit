@@ -66,12 +66,12 @@ npm run build      # 타입 검사 + dist/ 빌드
 - 시·군·구 경계는 2013년 기준이라 이후 바뀐 행정구역(예: 군위군 대구 편입)은 반영되어 있지 않습니다.
 - 새 애드온은 `src/addons/manager.ts`의 `ADDONS`에 항목을 추가하고, `register()`에서 위젯을 등록하는 모듈을 만들면 됩니다.
 
-## 위젯 (기본 31개)
+## 위젯 (기본 32개)
 
 | 카테고리 | 위젯 |
 | --- | --- |
 | Data | File(CSV/TSV/.tab/URL, 열 타입·역할 편집), Datasets, Data Table, Data Info, Feature Statistics, Save Data |
-| Transform | Select Columns, Select Rows, Data Sampler, Impute, Continuize, Discretize, Unique, Randomize, Transpose, Concatenate, Merge Data |
+| Transform | Select Columns, Select Rows, Data Sampler, Preprocess, Impute, Continuize, Discretize, Unique, Randomize, Transpose, Concatenate, Merge Data |
 | Visualize | Scatter Plot, Distributions, Box Plot, Correlations, Heat Map, Tree Viewer |
 | Model | Constant, kNN, Tree, Random Forest, Logistic Regression, Linear Regression, Naive Bayes, Neural Network |
 | Evaluate | Test and Score, Predictions, Confusion Matrix, ROC Analysis |
@@ -119,6 +119,8 @@ src/
 ├── storage/      IndexedDB(자동 저장, 불러온 파일)
 └── workers/      계산 Worker와 작업 목록
 ```
+
+연결선을 **더블클릭**하면 Orange의 Edit Links처럼 두 위젯 사이의 채널 쌍을 바꿀 수 있습니다(예: Data Sampler의 Remaining Data → Test and Score의 Test Data).
 
 새 위젯은 `registerWidget({ type, name, category, inputs, outputs, defaultSettings, execute, render })` 하나로 추가합니다. 캔버스·엔진은 수정할 필요가 없습니다.
 

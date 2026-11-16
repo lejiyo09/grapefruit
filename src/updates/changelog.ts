@@ -14,6 +14,22 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: '0.3.2',
+    date: '2026-11-16',
+    title: 'Preprocess 위젯 · 링크 편집 · Box Plot 출력',
+    summary: '전처리 파이프라인을 만드는 Preprocess 위젯이 생겼고, 연결선을 더블클릭해 채널을 바꿀 수 있으며, Box Plot에서 고른 데이터를 다른 위젯으로 보낼 수 있습니다.',
+    added: [
+      'Preprocess: Discretize · Continuize · Impute · Select Relevant/Random Features · Normalize · Randomize · Remove Sparse · PCA 단계를 차례로 쌓기 (Orange 기본값)',
+      'Preprocessor 채널: 학습기와 Test and Score에 연결하면 폴드마다 학습 데이터에 맞춰 전처리하고 같은 변환으로 예측',
+      '링크 편집: 연결선을 더블클릭(또는 우클릭 → 연결 편집)해 채널 쌍을 켜고 끄기 — 예: Data Sampler의 Remaining Data → Test and Score의 Test Data',
+      'Box Plot 출력: Selected Data · Data. 상자(범주형은 막대 조각)를 클릭해 선택',
+    ],
+    fixed: [
+      'Box Plot에서 다른 위젯으로 연결할 수 없던 문제',
+      '연결선을 클릭하면 선이 다시 그려져 더블클릭이 동작하지 않던 문제',
+    ],
+  },
+  {
     version: '0.3.1',
     date: '2026-10-26',
     title: '서버 임베더 지원 (Inception v3 등)',

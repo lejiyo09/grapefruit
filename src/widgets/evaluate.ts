@@ -5,6 +5,7 @@ import { type Table, type Column, takeRows } from '../core/table';
 import { renderDataTable } from '../ui/datatable';
 import { formatNumber } from '../core/stats';
 import type { LearnerSpec, Model, Prediction } from '../ml/models';
+import type { PPStep } from '../ml/preprocess';
 import { type Results, type Sampling, CLASSIFICATION_METRICS, REGRESSION_METRICS, scoreResults, confusion, rocCurve } from '../ml/evaluate';
 import { targetIn } from '../ml/encode';
 import { h } from '../ui/dom';
@@ -32,6 +33,7 @@ registerWidget({
     { id: 'data', name: 'Data', type: 'Data', default: true },
     { id: 'testData', name: 'Test Data', type: 'Data' },
     { id: 'learners', name: 'Learner', type: 'Learner', multiple: true, default: true },
+    { id: 'preprocessor', name: 'Preprocessor', type: 'Preprocessor' },
   ],
   outputs: [{ id: 'results', name: 'Evaluation Results', type: 'Results', default: true }, { id: 'predictions', name: 'Predictions', type: 'Data' }],
   windowSize: [900, 520],
@@ -39,7 +41,9 @@ registerWidget({
   defaultSettings: (): TSSettings => ({ resampling: 'cv', nFolds: 5, cvStratified: true, nRepeats: 10, sampleSize: 66, shuffleStratified: true, target: -1 }),
   async execute(inputs, s: TSSettings, ctx) {
     const data = tableInput(inputs.data);
-    const learners = (inputs.learners as LearnerSpec[]) ?? [];
+    // Preprocessor 입력: 폴드마다 학습 데이터에 맞춰 모든 학습기 앞에 적용(Orange Test and Score와 같음)
+    const pp = inputs.preprocessor as { steps: PPStep[] } | null;
+    const learners = ((inputs.learners as LearnerSpec[]) ?? []).map((l) => (pp?.steps.length ? { ...l, preprocessors: [...pp.steps, ...(l.preprocessors ?? [])] } : l));
     if (!data) return waiting(ctx, 'Data를 연결하세요.');
     if (!learners.length) return waiting(ctx, 'Learner(학습기 위젯)를 하나 이상 연결하세요.');
     if (!data.classVar) throw new Error('데이터에 목표 변수가 없습니다. Select Columns에서 Target을 지정하세요.');

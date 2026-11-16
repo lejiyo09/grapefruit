@@ -182,7 +182,8 @@ export class Canvas {
 
   private refreshSelection() {
     for (const [id, el] of this.nodeEls) el.classList.toggle('selected', this.selectedNodes.has(id));
-    this.drawEdges();
+    // 연결선은 다시 만들지 않고 표시만 바꾼다(다시 만들면 더블클릭이 끊긴다)
+    for (const g of this.edgeLayer.querySelectorAll<SVGGElement>('g.edge-g')) g.classList.toggle('selected', g.dataset.edge === this.selectedEdge);
   }
 
   // ---------------- 연결선 ----------------
@@ -208,7 +209,7 @@ export class Canvas {
       const toDef = getWidget(this.wf.nodes.get(e.to.node)!.type)!;
       const outName = fromDef.outputs.find((p) => p.id === e.from.port)?.name ?? e.from.port;
       const inName = toDef.inputs.find((p) => p.id === e.to.port)?.name ?? e.to.port;
-      const g = svg('g', { class: `edge-g${this.selectedEdge === e.id ? ' selected' : ''}` });
+      const g = svg('g', { class: `edge-g${this.selectedEdge === e.id ? ' selected' : ''}`, 'data-edge': e.id });
       const hit = svg('path', { d, class: 'edge-hit' });
       const path = svg('path', { d, class: `edge${active ? ' active' : ''}` });
       const label = svg('text', { x: (a[0] + b[0]) / 2, y: (a[1] + b[1]) / 2 - 6, class: 'edge-label' });
@@ -219,8 +220,13 @@ export class Canvas {
       g.addEventListener('pointerdown', (ev) => { ev.stopPropagation(); this.selectedEdge = e.id; this.selectedNodes.clear(); this.refreshSelection(); this.el.focus(); });
       g.addEventListener('contextmenu', (ev) => {
         ev.preventDefault();
-        this.showMenu(ev.clientX, ev.clientY, [{ label: '연결 삭제', run: () => this.wf.disconnect(e.id) }]);
+        this.showMenu(ev.clientX, ev.clientY, [
+          { label: '연결 편집… (채널 바꾸기)', run: () => this.editLinks(e.from.node, e.to.node, ev.clientX, ev.clientY) },
+          { label: '연결 삭제', run: () => this.wf.disconnect(e.id), danger: true },
+        ]);
       });
+      // Orange처럼 연결선을 더블클릭하면 링크 편집
+      g.addEventListener('dblclick', (ev) => { ev.stopPropagation(); this.editLinks(e.from.node, e.to.node, ev.clientX, ev.clientY); });
       this.edgeLayer.insertBefore(g, this.tempPath);
     }
   }
@@ -269,7 +275,11 @@ export class Canvas {
     const top = free[0] ?? links[0];
     const ambiguous = links.length > 1 && (free.length > 1 && (free[1].out.default === top.out.default && free[1].inp.default === top.inp.default));
     if (!ambiguous) {
-      try { this.wf.connect(from, top.out.id, to, top.inp.id); this.cb.onChange(); } catch (e) { toast((e as Error).message, { kind: 'error' }); }
+      try {
+        this.wf.connect(from, top.out.id, to, top.inp.id);
+        this.cb.onChange();
+        if (links.length > 1) toast(`${top.out.name} → ${top.inp.name}(으)로 연결했습니다. 다른 채널을 쓰려면 연결선을 더블클릭하세요.`);
+      } catch (e) { toast((e as Error).message, { kind: 'error' }); }
       return;
     }
     this.showMenu(cx, cy, links.map((l) => ({
@@ -323,6 +333,34 @@ export class Canvas {
   private popupPos(cx: number, cy: number, w: number, hh: number): string {
     const x = Math.min(cx, window.innerWidth - w - 8), y = Math.min(cy, window.innerHeight - hh - 8);
     return `left:${Math.max(8, x)}px;top:${Math.max(8, y)}px;width:${w}px`;
+  }
+
+  /**
+   * 링크 편집(Orange "Edit Links"): 두 위젯 사이에 가능한 모든 채널 쌍을 보여주고,
+   * 누를 때마다 그 연결을 켜거나 끈다(예: Data Sample → Remaining Data).
+   */
+  editLinks(from: string, to: string, cx: number, cy: number) {
+    const a = this.wf.nodes.get(from), b = this.wf.nodes.get(to);
+    if (!a || !b) return;
+    const pairs = possibleLinks(getWidget(a.type)!, getWidget(b.type)!);
+    const existing = () => [...this.wf.edges.values()].filter((e) => e.from.node === from && e.to.node === to);
+    const render = () => {
+      const cur = existing();
+      this.showMenu(cx, cy, pairs.map((l) => {
+        const on = cur.find((e) => e.from.port === l.out.id && e.to.port === l.inp.id);
+        return {
+          label: `${on ? '☑' : '☐'}  ${l.out.name} → ${l.inp.name}`,
+          run: () => {
+            try {
+              if (on) this.wf.disconnect(on.id); else this.wf.connect(from, l.out.id, to, l.inp.id);
+              this.cb.onChange();
+            } catch (e) { toast((e as Error).message, { kind: 'error' }); }
+            render();
+          },
+        };
+      }), `${a.title} → ${b.title} 연결 편집`);
+    };
+    render();
   }
 
   showMenu(cx: number, cy: number, items: Array<{ label: string; run: () => void; danger?: boolean }>, title?: string) {

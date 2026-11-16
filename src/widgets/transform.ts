@@ -12,6 +12,7 @@ import { Rng, range } from '../ml/random';
 import { h } from '../ui/dom';
 import { box, checkbox, combo, note, radio, spin, button, varBadge, emptyMain, row } from '../ui/controls';
 import { waiting, tableInput } from './common';
+import { type PPStep, PP_DEFAULTS, PP_TITLES, fitPipeline, describeStep } from '../ml/preprocess';
 
 const RANDOM_SEED = 42; // Orange 위젯 공통 고정 시드
 
@@ -753,3 +754,90 @@ registerWidget({
   },
 });
 
+
+// ------------------------------------------------------------------ Preprocess
+interface PreprocessSettings { steps: PPStep[] }
+
+/** 단계 하나의 설정 UI (Orange OWPreprocess의 각 편집기) */
+function stepEditor(step: PPStep, set: (s: PPStep) => void): HTMLElement {
+  const sel = <T extends string>(value: T, options: Array<[T, string]>, onChange: (v: T) => void) => {
+    const el = h('select', null, ...options.map(([v, l]) => h('option', { value: v }, l)));
+    el.value = value;
+    el.addEventListener('change', () => onChange(el.value as T));
+    return el;
+  };
+  const num = (value: number, min: number, max: number, onChange: (v: number) => void) => {
+    const el = h('input', { type: 'number', min, max, value: String(value), style: 'width:80px' });
+    el.addEventListener('change', () => onChange(Math.min(max, Math.max(min, Number(el.value) || min))));
+    return el;
+  };
+  const line = (label: string, ...els: HTMLElement[]) => h('div', { class: 'pp-line' }, h('span', { class: 'ctl-label' }, label), ...els);
+  switch (step.kind) {
+    case 'discretize':
+      return h('div', null, line('방법', sel(step.method, [['eqwidth', 'Equal width discretization'], ['eqfreq', 'Equal frequency discretization'], ['drop', 'Remove numeric features'], ['mdl', 'Entropy-MDL discretization']], (method) => set({ ...step, method }))),
+        step.method === 'eqfreq' || step.method === 'eqwidth' ? line('구간 수', num(step.n, 2, 20, (n) => set({ ...step, n }))) : null);
+    case 'continuize':
+      return line('범주형 처리', sel(step.treatment, [['frequentAsBase', 'Most frequent is base'], ['indicators', 'One feature per value'], ['removeMultinomial', 'Remove non-binary features'], ['remove', 'Remove categorical features'], ['asOrdinal', 'Treat as ordinal'], ['asNormalizedOrdinal', 'Divide by number of values']], (treatment) => set({ ...step, treatment })));
+    case 'impute':
+      return h('div', null, line('방법', sel(step.method, [['constant', 'Replace with constant'], ['average', 'Average/Most frequent'], ['random', 'Replace with random value'], ['drop', 'Remove rows with missing values.']], (method) => set({ ...step, method }))),
+        step.method === 'constant' ? line('값', num(step.value, -1e9, 1e9, (value) => set({ ...step, value }))) : null);
+    case 'fss':
+      return h('div', null, line('점수', sel(step.score, [['infogain', 'Information Gain'], ['gainratio', 'Gain ratio'], ['gini', 'Gini index'], ['anova', 'ANOVA'], ['chi2', 'Chi2']], (score) => set({ ...step, score }))),
+        line('개수', sel(step.strategy, [['fixed', 'Fixed'], ['percentile', 'Proportion (%)']], (strategy) => set({ ...step, strategy })),
+          step.strategy === 'fixed' ? num(step.k, 1, 100000, (k) => set({ ...step, k })) : num(step.percentile, 1, 100, (percentile) => set({ ...step, percentile }))),
+        note('목표가 수치형이면 단변량 회귀 점수를 씁니다.'));
+    case 'randomfss':
+      return line('개수', sel(step.strategy, [['fixed', 'Fixed'], ['percentage', 'Percentage']], (strategy) => set({ ...step, strategy })),
+        step.strategy === 'fixed' ? num(step.k, 1, 100000, (k) => set({ ...step, k })) : num(step.percentage, 1, 100, (percentage) => set({ ...step, percentage })));
+    case 'normalize':
+      return line('방법', sel(step.method, [['standardize', 'Standardize to μ=0, σ²=1'], ['center', 'Center to μ=0'], ['scale', 'Scale to σ²=1'], ['span11', 'Normalize to interval [-1, 1]'], ['span01', 'Normalize to interval [0, 1]']], (method) => set({ ...step, method })));
+    case 'randomize': {
+      const cb = h('input', { type: 'checkbox', checked: step.seed });
+      cb.addEventListener('change', () => set({ ...step, seed: cb.checked }));
+      return h('div', null, line('섞을 열', sel(step.target, [['classes', 'Classes'], ['features', 'Features'], ['metas', 'Meta data']], (target) => set({ ...step, target }))),
+        h('label', { class: 'ctl-check' }, cb, '재현 가능한 섞기'), note('학습 데이터에만 적용됩니다(예측할 데이터는 섞지 않음).'));
+    }
+    case 'removesparse':
+      return h('div', null, line('기준', sel(step.filter, [['missing', 'missing values'], ['zeros', 'zeros']], (filter) => set({ ...step, filter }))),
+        line('임계값', sel(step.useFixed ? 'fixed' : 'perc', [['perc', 'Percentage'], ['fixed', 'Fixed']] as Array<['perc' | 'fixed', string]>, (v) => set({ ...step, useFixed: v === 'fixed' })),
+          step.useFixed ? num(step.fixed, 0, 1e6, (fixed) => set({ ...step, fixed })) : num(step.percent, 0, 100, (percent) => set({ ...step, percent }))));
+    case 'pca':
+      return line('성분 수', num(step.n, 1, 1000, (n) => set({ ...step, n })));
+  }
+}
+
+registerWidget({
+  type: 'transform.preprocess',
+  name: 'Preprocess',
+  category: 'transform',
+  abbr: 'Pre',
+  description: '전처리 단계(이산화, 연속화, 결측치 대치, 특징 선택, 정규화, PCA 등)를 차례로 쌓아 적용합니다. Preprocessor 출력을 학습기나 Test and Score에 연결하면 학습 데이터에 맞춰 적용합니다.',
+  keywords: ['preprocess', 'pipeline', 'normalize', 'feature selection', '전처리', '정규화', '특징 선택'],
+  inputs: [{ id: 'data', name: 'Data', type: 'Data', default: true }],
+  outputs: [{ id: 'preprocessor', name: 'Preprocessor', type: 'Preprocessor' }, { id: 'data', name: 'Preprocessed Data', type: 'Data', default: true }],
+  windowSize: [820, 560],
+  defaultSettings: (): PreprocessSettings => ({ steps: [] }),
+  execute(inputs, s: PreprocessSettings, ctx) {
+    const preprocessor = { steps: s.steps };
+    const t = tableInput(inputs.data);
+    if (!t) { ctx.info('Data를 연결하면 전처리된 데이터도 출력합니다.'); return { outputs: { preprocessor, data: null } }; }
+    const { data } = fitPipeline(s.steps, t);
+    if (!data.attributes.length && t.attributes.length) ctx.warn('전처리 후 남은 특징이 없습니다.');
+    return { outputs: { preprocessor, data }, view: { before: [t.nRows, t.attributes.length], after: [data.nRows, data.attributes.length] } };
+  },
+  render({ controls, main }, api: ViewApi<PreprocessSettings>) {
+    const steps = api.settings.steps;
+    const setSteps = (next: PPStep[]) => api.update({ steps: next });
+    controls.appendChild(box('전처리 추가', note('누르면 오른쪽 목록 끝에 추가됩니다. 위에서부터 차례로 적용됩니다.'),
+      ...(Object.keys(PP_TITLES) as PPStep['kind'][]).map((k) => h('button', { class: 'btn pp-add', onclick: () => setSteps([...steps, structuredClone(PP_DEFAULTS[k])]) }, `+ ${PP_TITLES[k]}`))));
+    const v = api.view as { before: [number, number]; after: [number, number] } | null;
+    if (v) controls.appendChild(box('결과', h('div', { class: 'info-text' }, `${v.before[0]}행 × 특징 ${v.before[1]}개 → ${v.after[0]}행 × 특징 ${v.after[1]}개`)));
+    if (!steps.length) { emptyMain(main, '왼쪽에서 전처리 단계를 추가하세요.'); return; }
+    main.appendChild(h('div', { class: 'main-scroll pp-list' }, ...steps.map((st, i) => h('section', { class: 'pp-card' },
+      h('header', { class: 'pp-head' }, h('strong', null, `${i + 1}. ${PP_TITLES[st.kind]}`), h('span', { class: 'muted small' }, describeStep(st)), h('span', { class: 'spacer' }),
+        h('button', { class: 'icon-btn', title: '위로', 'aria-label': '위로', disabled: i === 0, onclick: () => { const n = [...steps]; [n[i - 1], n[i]] = [n[i], n[i - 1]]; setSteps(n); } }, '↑'),
+        h('button', { class: 'icon-btn', title: '아래로', 'aria-label': '아래로', disabled: i === steps.length - 1, onclick: () => { const n = [...steps]; [n[i + 1], n[i]] = [n[i], n[i + 1]]; setSteps(n); } }, '↓'),
+        h('button', { class: 'icon-btn', title: '삭제', 'aria-label': '삭제', onclick: () => setSteps(steps.filter((_, j) => j !== i)) }, '×')),
+      stepEditor(st, (ns) => { const n = [...steps]; n[i] = ns; setSteps(n); })))));
+  },
+});

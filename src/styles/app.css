@@ -382,3 +382,11 @@ input[type=range] { accent-color: var(--accent); width: 100%; }
 .img-box img { max-width: 100%; max-height: 100%; object-fit: contain; }
 .img-box img.missing { display: none; }
 .img-cell figcaption { font-size: 12px; text-align: center; color: var(--fg-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* Preprocess 위젯 */
+.pp-add { text-align: left; justify-content: flex-start; white-space: normal; width: 100%; line-height: 1.3; }
+.pp-list { display: flex; flex-direction: column; gap: 10px; }
+.pp-card { border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; background: var(--bg); display: flex; flex-direction: column; gap: 8px; }
+.pp-head { display: flex; align-items: center; gap: 8px; }
+.pp-line { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 2px 0; }
+.pp-line .ctl-label { min-width: 70px; }
