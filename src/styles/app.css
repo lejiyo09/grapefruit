@@ -401,3 +401,40 @@ input[type=range] { accent-color: var(--accent); width: 100%; }
 .impute-var .muted { opacity: 0.6; }
 .impute-panel { flex: 1 1 50%; overflow: auto; }
 .impute-panel .ctl-radio { display: flex; flex-direction: column; gap: 2px; margin: 6px 0; }
+
+/* 메뉴가 화면보다 길면 스크롤(크롬북 1366×768 등 작은 화면) */
+.menu { max-height: calc(100vh - 72px); overflow-y: auto; }
+
+/* 튜토리얼 패널 */
+.tut-panel { position: fixed; right: 64px; bottom: 36px; z-index: 2400; width: min(380px, calc(100vw - 80px)); max-height: calc(100vh - 120px);
+  display: flex; flex-direction: column; background: var(--bg-2, #26272d); color: var(--fg, #eee); border: 1px solid var(--accent, #ff8a5c);
+  border-radius: 12px; box-shadow: 0 10px 30px rgba(0,0,0,.4); overflow: hidden; }
+.tut-head { display: flex; align-items: center; gap: 6px; padding: 8px 10px 6px 14px; }
+.tut-title { flex: 1; font-weight: 700; font-size: 14px; }
+.tut-progress { height: 4px; background: rgba(127,127,127,.25); position: relative; }
+.tut-progress::after { content: ''; position: absolute; inset: 0 auto 0 0; width: calc(var(--p) * 100%); background: var(--accent, #ff8a5c); transition: width .3s; }
+.tut-step { display: flex; align-items: center; gap: 8px; padding: 10px 14px 4px; font-size: 14px; }
+.tut-count { font-size: 12px; opacity: .7; white-space: nowrap; }
+.tut-ok { margin-left: auto; color: #5fd38d; font-weight: 700; white-space: nowrap; }
+.tut-body { padding: 4px 14px 8px; font-size: 13.5px; line-height: 1.6; overflow-y: auto; }
+.tut-body p { margin: 6px 0; }
+.tut-body ul, .tut-body ol { margin: 6px 0; padding-left: 20px; }
+.tut-note { opacity: .75; font-size: 12.5px; }
+.tut-table { border-collapse: collapse; width: 100%; font-size: 12.5px; margin: 6px 0; }
+.tut-table th, .tut-table td { border: 1px solid rgba(127,127,127,.35); padding: 3px 6px; text-align: left; }
+.tut-actions { display: flex; flex-wrap: wrap; gap: 6px; padding: 8px 14px 12px; justify-content: flex-end; }
+.tut-highlight { outline: 3px solid var(--accent, #ff8a5c) !important; outline-offset: 2px; border-radius: 10px; animation: tut-pulse 1.4s ease-in-out infinite; }
+.node.tut-highlight { outline-offset: 6px; border-radius: 50%; }
+.tut-flash { animation: tut-pulse .35s ease-in-out 4; }
+@keyframes tut-pulse { 0%, 100% { outline-color: var(--accent, #ff8a5c); } 50% { outline-color: transparent; } }
+@media (prefers-reduced-motion: reduce) { .tut-highlight, .tut-flash { animation: none; } }
+
+/* 배우기 대화상자 */
+.learn-modal { width: min(720px, calc(100vw - 32px)); max-height: calc(100vh - 48px); display: flex; flex-direction: column; }
+.learn-scroll { overflow-y: auto; padding-bottom: 12px; }
+.learn-h { margin: 16px 14px 4px; font-size: 15px; }
+.learn-list { display: flex; flex-direction: column; gap: 8px; margin: 10px 14px 0; }
+.learn-item { display: flex; align-items: center; gap: 12px; padding: 10px 12px; border: 1px solid rgba(127,127,127,.3); border-radius: 10px; }
+.learn-text { flex: 1; min-width: 0; }
+.learn-text p { margin: 4px 0 0; }
+.learn-item a.btn { text-decoration: none; }

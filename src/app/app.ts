@@ -11,6 +11,8 @@ import * as db from '../storage/db';
 import { EXAMPLES } from './examples';
 import { createInstallButton } from './install';
 import { openAddonDialog } from './addons-dialog';
+import { openLearnDialog } from './learn-dialog';
+import { TutorialPanel } from '../tutorial/panel';
 import { loadInstalled, missingAddons, install } from '../addons/manager';
 
 const AUTOSAVE_KEY = 'autosave';
@@ -56,6 +58,7 @@ export function startApp(root: HTMLElement): void {
       h('button', { class: 'btn', title: '프로젝트 파일 열기 (.json)', onclick: () => void openProjectFile() }, '열기'),
       h('button', { class: 'btn', title: '프로젝트 파일로 저장 (Ctrl+S)', onclick: () => saveProjectFile() }, '저장'),
       examplesBtn,
+      h('button', { class: 'btn learn-btn', title: '단계별 튜토리얼과 학습 자료', onclick: () => openLearnDialog(tutorial) }, '배우기'),
       h('button', { class: 'btn', title: '애드온 설치·제거 (Geo 등)', onclick: () => openAddonDialog(() => new Set([...wf.nodes.values()].map((n) => n.type))) }, '애드온')),
     h('div', { class: 'top-right' }, runState, cancelAll, createInstallButton(), updateBtn));
 
@@ -80,7 +83,7 @@ export function startApp(root: HTMLElement): void {
       }, h('span', { class: 'cat-dot' }), cat.name, h('span', { class: 'muted small' }, String(ws.length))));
       if (!open) continue;
       list.appendChild(h('div', { class: 'cat-items' }, ...ws.map((w) => {
-        const item = h('button', { class: 'palette-item', draggable: true, title: w.description, onclick: () => canvas.addWidgetNear(w.type) },
+        const item = h('button', { class: 'palette-item', 'data-type': w.type, draggable: true, title: w.description, onclick: () => canvas.addWidgetNear(w.type) },
           h('span', { class: 'mini-icon', style: `--cat:${cat.color}` }, w.abbr), h('span', { class: 'pi-name' }, w.name));
         item.addEventListener('dragstart', (ev) => { ev.dataTransfer!.setData('application/x-grapefruit-widget', w.type); ev.dataTransfer!.effectAllowed = 'copy'; });
         return item;
@@ -109,6 +112,22 @@ export function startApp(root: HTMLElement): void {
   setInterval(refreshStatus, 5000);
 
   root.append(header, h('div', { class: 'workspace' }, palette, canvas.el), status, winHost);
+
+  // ---------------- 튜토리얼 ----------------
+  const tutorial = new TutorialPanel({
+    wf, canvas, windows, root,
+    searchPalette: (q) => { search.value = q; renderPalette(); },
+    clearProject: (title) => {
+      if (wf.nodes.size && !confirm('튜토리얼은 빈 캔버스에서 시작해요. 지금 워크플로를 지울까요? (파일로 저장하지 않은 내용은 사라집니다)')) return false;
+      windows.closeAll();
+      wf.clear();
+      wf.title = title;
+      titleInput.value = title;
+      canvas.setView({ x: 0, y: 0, zoom: 1 });
+      scheduleSave();
+      return true;
+    },
+  });
 
   // ---------------- 업데이트 센터 ----------------
   const updates = new UpdateCenter(updateBtn);

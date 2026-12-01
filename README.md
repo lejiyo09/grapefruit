@@ -97,9 +97,15 @@ Orange 소스(`biolab/orange3`)의 설정 기본값과 알고리즘 규칙을 �
 - **날짜/시간 변수**: CSV의 `2018-07-01` 같은 열은 Orange TimeVariable처럼 날짜형(T) 특징으로 읽음
 - **Box Plot**: 사분위수는 `method="midpoint"`, t-검정은 Orange `stat_ttest`, 상자 클릭은 1~3사분위수 범위 행 선택
 
+### 배우기(튜토리얼 · 학습 자료)
+상단 `배우기` 버튼: 빈 캔버스에서 수업 PDF 순서대로 위젯을 하나씩 놓고 연결하는 **단계별 튜토리얼 8개**.
+학생이 한 일을 워크플로 상태로 확인해 자동으로 다음 단계로 넘어가고, `힌트`·`대신 해주기`가 있습니다(코드: `src/tutorial/`).
+체험형 학습 자료는 `static/learn/`에 HTML로 넣고 `src/app/learn-dialog.ts`의 `LEARN_PAGES`에 등록합니다.
+
 ### 수업 자료(오프라인 내장)
 `예제 ▾` 메뉴의 `[수업]` 템플릿 7개: 선형회귀(전복), 로지스틱 회귀(감귤 평점), 결측치·이상치(제주 성산 날씨), k-Means(인천 연안 택배), 나이브 베이즈(심장 마비), 이미지 분류.
-데이터는 `static/datasets/`에 들어 있어 인터넷 없이 열립니다(감귤·심장·택배·성산 CSV, Abalone `.tab`). File 위젯의 형식·역할 설정은 교과서와 같게 미리 맞춰 두었습니다.
+데이터는 `static/datasets/`에 들어 있어 인터넷 없이 열립니다(감귤·심장·택배·성산 CSV, Abalone `.tab`).
+문화재 이미지(훈련 240장·테스트 40장)는 `static/datasets/images/*.pack`에 원본을 Pillow로 미리 줄여 넣었고(미리보기, 임베딩 서버용 LANCZOS JPEG q75, SqueezeNet 227×227 무손실), Import Images가 처음 한 번 받아 IndexedDB에 저장합니다. File 위젯의 형식·역할 설정은 교과서와 같게 미리 맞춰 두었습니다.
 
 교차검증 폴드 분할과 난수는 scikit-learn과 다르므로 점수는 Orange와 소수점 수준에서 다를 수 있습니다.
 

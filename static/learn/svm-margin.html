@@ -1,0 +1,237 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>마진이 클수록 유리한 이유 - SVM 체험</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;700&display=swap">
+<style>
+  :root{--ink:#22211f;--sub:#5f5e5a;--muted:#888780;--line:#d3d1c7;--bg:#faf9f5;--card:#fff;--accent:#534AB7;--amber:#BA7517;--teal:#1D9E75;--coral:#D85A30;--red:#E24B4A}
+  *{box-sizing:border-box}
+  body{margin:0;font-family:'Noto Sans KR',sans-serif;background:var(--bg);color:var(--ink);line-height:1.7}
+  .wrap{max-width:900px;margin:0 auto;padding:32px 20px 60px}
+  h1{font-size:28px;font-weight:700;margin:0 0 6px}
+  h2{font-size:20px;font-weight:700;margin:36px 0 12px}
+  .lead{color:var(--sub);margin:0 0 8px}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:20px 22px}
+  table{border-collapse:collapse;width:100%;font-size:15px}
+  th,td{border:1px solid var(--line);padding:8px 10px;text-align:center}
+  th{background:#f1efe8;font-weight:500}
+  .controls{display:flex;flex-wrap:wrap;gap:18px;align-items:center;margin-top:12px;font-size:15px;color:var(--sub)}
+  .controls label{display:flex;align-items:center;gap:8px}
+  input[type=range]{width:180px;accent-color:var(--accent)}
+  .btns{display:flex;flex-wrap:wrap;gap:10px;margin-top:14px}
+  button{font-family:inherit;font-size:15px;padding:9px 16px;border-radius:8px;border:1px solid var(--line);background:#fff;cursor:pointer;color:var(--ink)}
+  button.primary{background:var(--accent);border-color:var(--accent);color:#fff}
+  button:hover{filter:brightness(.96)}
+  .legend{display:flex;flex-wrap:wrap;gap:18px;font-size:14px;color:var(--sub);margin-top:12px}
+  .legend span{display:flex;align-items:center;gap:6px}
+  .stats{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:16px}
+  .stat{border:1px solid var(--line);border-radius:10px;padding:12px 14px;background:#fcfbf8}
+  .stat .k{font-size:14px;color:var(--sub)}
+  .stat .v{font-size:24px;font-weight:700}
+  .key{background:#EEEDFE;border:1px solid #AFA9EC;border-radius:12px;padding:16px 20px;color:#26215C}
+  .key b{color:#3C3489}
+  details{border:1px solid var(--line);border-radius:10px;padding:12px 16px;background:#fff;margin-bottom:10px}
+  summary{cursor:pointer;font-weight:500}
+  details p{margin:10px 0 0;color:var(--sub)}
+  ol li{margin-bottom:6px}
+  svg text{font-family:'Noto Sans KR',sans-serif}
+  @media (max-width:600px){.stats{grid-template-columns:1fr}h1{font-size:23px}}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>마진이 클수록 유리한 이유</h1>
+  <p class="lead">서포트 벡터 머신(SVM) 체험 · 같은 새 학생들을 두 경계선에 넣고 누가 더 많이 맞히는지 비교해 봅시다.</p>
+
+  <h2>1. 상황</h2>
+  <div class="card">
+    <p style="margin-top:0">공부 시간(시간)으로 시험 합격/불합격을 예측하는 인공지능을 만들려고 해요. 학습 데이터는 다음과 같아요.</p>
+    <table>
+      <tr><th>결과</th><th>공부 시간</th></tr>
+      <tr><td>불합격</td><td>1시간, 2시간, 3시간</td></tr>
+      <tr><td>합격</td><td>7시간, 8시간, 9시간</td></tr>
+    </table>
+    <p style="margin-bottom:0">경계선 A와 SVM 경계선은 둘 다 학습 데이터를 <b>100%</b> 맞혀요. 그렇다면 처음 보는 새 학생도 똑같이 잘 맞힐까요?</p>
+  </div>
+
+  <h2>2. 시뮬레이션</h2>
+  <div class="card">
+    <svg id="sv" width="100%" viewBox="0 0 680 290" role="img" aria-label="두 경계선과 마진, 학습 데이터와 새 학생 데이터"></svg>
+    <div class="controls">
+      <label>경계선 A 위치 <input type="range" id="bA" min="3.1" max="6.9" step="0.1" value="3.5"><b id="bAv">3.5시간</b></label>
+      <label>흔들림 정도 <input type="range" id="nz" min="0.5" max="2.5" step="0.1" value="1.5"><b id="nzv">±1.5시간</b></label>
+    </div>
+    <div class="btns">
+      <button class="primary" id="addBtn">새 학생 20명 들어오기</button>
+      <button id="clearBtn">처음부터 다시</button>
+    </div>
+    <div class="legend">
+      <span><svg width="16" height="16"><circle cx="8" cy="8" r="7" fill="#D85A30"/></svg>불합격</span>
+      <span><svg width="16" height="16"><rect x="1" y="1" width="14" height="14" rx="2" fill="#1D9E75"/></svg>합격</span>
+      <span><svg width="16" height="16"><circle cx="8" cy="8" r="6" fill="none" stroke="#E24B4A" stroke-width="2"/></svg>잘못 예측</span>
+      <span><svg width="16" height="16"><rect x="0" y="2" width="16" height="12" fill="#EF9F27" opacity=".25"/></svg>마진(여유 공간)</span>
+      <span>큰 도형 = 학습 데이터 · 작은 도형 = 새 학생</span>
+    </div>
+    <div class="stats">
+      <div class="stat"><div class="k">경계선 A 누적 정답률</div><div class="v" id="accA">-</div><div class="k" id="cntA">아직 새 학생이 없어요</div></div>
+      <div class="stat"><div class="k">SVM 경계선 누적 정답률</div><div class="v" id="accB">-</div><div class="k" id="cntB">아직 새 학생이 없어요</div></div>
+    </div>
+    <p style="font-size:14px;color:var(--muted);margin:12px 0 0">새 학생은 기존 학생(1·2·3시간 또는 7·8·9시간) 근처에서 "흔들림 정도"만큼 무작위로 떨어진 위치에 생겨요. 누를 때마다 결과가 달라지니 여러 번 눌러 누적 결과를 보세요.</p>
+  </div>
+
+  <h2>3. 탐구 활동</h2>
+  <ol>
+    <li>경계선 A를 3.5시간에 두고 "새 학생 20명 들어오기"를 5번 눌러 보세요. 두 경계선의 누적 정답률은 각각 얼마인가요?</li>
+    <li>경계선 A를 3.5 → 4.0 → 4.5 → 5.0으로 옮기면서 마진과 정답률이 어떻게 변하는지 표로 정리해 보세요.</li>
+    <li>흔들림 정도를 ±0.5와 ±2.5로 바꿔 보세요. 언제 두 경계선의 차이가 커지나요?</li>
+  </ol>
+  <details><summary>1번 생각해 보기</summary><p>경계선 A는 불합격 쪽 학생(3시간)에 0.5시간 차이로 바짝 붙어 있어요. 그래서 3시간보다 조금 더 공부한 불합격 학생(예: 4시간)을 합격으로 잘못 예측해요. SVM 경계선은 양쪽으로 2시간씩 여유가 있어서 대부분 맞혀요.</p></details>
+  <details><summary>2번 생각해 보기</summary><p>경계선 A를 5.0 쪽으로 옮길수록 마진이 0.5 → 1.0 → 1.5 → 2.0으로 넓어지고, 정답률도 SVM 경계선과 비슷해져요. 마진이 가장 넓은 위치가 바로 SVM이 찾는 경계선이에요.</p></details>
+  <details><summary>3번 생각해 보기</summary><p>흔들림이 마진보다 작으면 절대 틀리지 않아요. 흔들림이 ±0.5면 두 경계선 모두 거의 다 맞히지만, ±1~2 정도가 되면 마진 0.5인 경계선 A만 많이 틀려요. 마진은 데이터가 흔들려도 버틸 수 있는 "허용 오차"예요.</p></details>
+
+  <h2>4. 핵심 정리</h2>
+  <div class="key">
+    <p style="margin:0 0 8px"><b>마진</b>은 경계선에서 가장 가까운 데이터(서포트 벡터)까지의 거리예요.</p>
+    <p style="margin:0 0 8px">새 데이터는 학습 데이터와 똑같지 않고 조금씩 흔들려서 들어와요. <b>마진이 넓으면</b> 그 흔들림을 견딜 수 있어서 처음 보는 데이터도 잘 맞혀요.</p>
+    <p style="margin:0">그래서 SVM은 학습 데이터를 잘 나누는 경계선들 중에서 <b>마진이 가장 넓은 경계선</b>을 고릅니다.</p>
+  </div>
+
+  <h2>5. 더 생각해 보기: 양쪽 마진은 항상 같을까?</h2>
+  <div class="card">
+    <p style="margin-top:0"><b>답: 네, 하드 마진 SVM에서는 반드시 같아요.</b> 우연히 같아지는 게 아니라, 마진을 최대로 만들려면 같아질 수밖에 없어요.</p>
+
+    <h3 style="font-size:17px;margin:20px 0 8px">① 이유: 한쪽이 좁으면 경계선을 옮기면 되니까</h3>
+    <p style="margin-top:0">마진은 두 거리 중 <b>작은 쪽</b>으로 정해져요. 한쪽이 더 좁으면 경계선을 넓은 쪽으로 밀어서 좁은 쪽을 넓힐 수 있어요. 두 거리가 같아지는 순간 더 이상 넓힐 수 없고, 그곳이 최대 마진이에요.</p>
+    <table>
+      <tr><th>경계선 위치</th><th>불합격 쪽(3시간)까지</th><th>합격 쪽(7시간)까지</th><th>마진(작은 쪽)</th></tr>
+      <tr><td>4시간</td><td>1</td><td>3</td><td>1</td></tr>
+      <tr><td>4.5시간</td><td>1.5</td><td>2.5</td><td>1.5</td></tr>
+      <tr style="background:#EEEDFE"><td><b>5시간</b></td><td><b>2</b></td><td><b>2</b></td><td><b>2 ← 최대</b></td></tr>
+      <tr><td>5.5시간</td><td>2.5</td><td>1.5</td><td>1.5</td></tr>
+    </table>
+    <p>비유하면, 복도에서 양쪽 벽과 가장 멀리 떨어지려면 <b>복도 정중앙</b>에 서야 하는 것과 같아요.</p>
+
+    <h3 style="font-size:17px;margin:20px 0 8px">② 거리는 같아도, 서포트 벡터 개수는 다를 수 있어요</h3>
+    <p style="margin-top:0">아래 그림에서 A그룹 서포트 벡터는 2개, B그룹 서포트 벡터는 1개예요. 그래도 결정 경계 <b>x + y − 6 = 0</b>까지의 거리는 모두 같아요.</p>
+    <svg width="100%" viewBox="0 0 680 380" role="img" aria-label="서포트 벡터 개수가 2개와 1개로 달라도 결정 경계까지 거리는 같음을 보여 주는 2차원 그림">
+      <line x1="60" y1="340" x2="370" y2="340" stroke="#888780"/>
+      <line x1="60" y1="30" x2="60" y2="340" stroke="#888780"/>
+      <g font-size="12" fill="#5f5e5a">
+        <text x="60" y="358" text-anchor="middle">0</text><text x="110" y="358" text-anchor="middle">1</text><text x="160" y="358" text-anchor="middle">2</text><text x="210" y="358" text-anchor="middle">3</text><text x="260" y="358" text-anchor="middle">4</text><text x="310" y="358" text-anchor="middle">5</text><text x="360" y="358" text-anchor="middle">6</text>
+        <text x="48" y="294" text-anchor="end">1</text><text x="48" y="244" text-anchor="end">2</text><text x="48" y="194" text-anchor="end">3</text><text x="48" y="144" text-anchor="end">4</text><text x="48" y="94" text-anchor="end">5</text><text x="48" y="44" text-anchor="end">6</text>
+        <text x="372" y="344">x</text><text x="56" y="22" text-anchor="middle">y</text>
+      </g>
+      <polygon points="60,140 60,40 160,40 360,240 360,340 260,340" fill="#EF9F27" opacity="0.18"/>
+      <line x1="60" y1="140" x2="260" y2="340" stroke="#BA7517" stroke-width="1.3" stroke-dasharray="5 4"/>
+      <line x1="160" y1="40" x2="360" y2="240" stroke="#BA7517" stroke-width="1.3" stroke-dasharray="5 4"/>
+      <line x1="60" y1="40" x2="360" y2="340" stroke="#534AB7" stroke-width="3"/>
+      <line x1="110" y1="190" x2="160" y2="140" stroke="#E24B4A" stroke-width="2"/>
+      <line x1="210" y1="290" x2="260" y2="240" stroke="#E24B4A" stroke-width="2"/>
+      <line x1="260" y1="140" x2="210" y2="190" stroke="#E24B4A" stroke-width="2"/>
+      <circle cx="110" cy="290" r="7" fill="#D85A30"/><circle cx="85" cy="240" r="7" fill="#D85A30"/>
+      <circle cx="110" cy="190" r="7" fill="#D85A30"/><circle cx="210" cy="290" r="7" fill="#D85A30"/>
+      <rect x="303" y="133" width="14" height="14" rx="2" fill="#1D9E75"/><rect x="253" y="58" width="14" height="14" rx="2" fill="#1D9E75"/><rect x="328" y="83" width="14" height="14" rx="2" fill="#1D9E75"/>
+      <rect x="253" y="133" width="14" height="14" rx="2" fill="#1D9E75"/>
+      <circle cx="110" cy="190" r="12" fill="none" stroke="#BA7517" stroke-width="2"/>
+      <circle cx="210" cy="290" r="12" fill="none" stroke="#BA7517" stroke-width="2"/>
+      <circle cx="260" cy="140" r="13" fill="none" stroke="#BA7517" stroke-width="2"/>
+      <g font-size="13" fill="#22211f">
+        <text x="120" y="215">(1, 3)</text>
+        <text x="222" y="314">(3, 1)</text>
+        <text x="275" y="160">(4, 4)</text>
+      </g>
+      <g font-size="14">
+        <line x1="410" y1="70" x2="440" y2="70" stroke="#534AB7" stroke-width="3"/><text x="450" y="75" fill="#22211f">결정 경계 x + y = 6</text>
+        <line x1="410" y1="105" x2="440" y2="105" stroke="#BA7517" stroke-width="1.5" stroke-dasharray="5 4"/><text x="450" y="110" fill="#22211f">마진 경계 x + y = 4, 8</text>
+        <line x1="410" y1="140" x2="440" y2="140" stroke="#E24B4A" stroke-width="2"/><text x="450" y="145" fill="#22211f">경계까지 거리 (모두 √2)</text>
+        <circle cx="425" cy="175" r="10" fill="none" stroke="#BA7517" stroke-width="2"/><text x="450" y="180" fill="#22211f">서포트 벡터</text>
+        <circle cx="425" cy="210" r="7" fill="#D85A30"/><text x="450" y="215" fill="#22211f">A그룹 (SV 2개)</text>
+        <rect x="418" y="238" width="14" height="14" rx="2" fill="#1D9E75"/><text x="450" y="250" fill="#22211f">B그룹 (SV 1개)</text>
+      </g>
+    </svg>
+    <p>고1 공통수학의 <b>점과 직선 사이의 거리</b> 공식 |ax₁ + by₁ + c| / √(a² + b²)으로 직접 확인해 봐요.</p>
+    <table>
+      <tr><th>서포트 벡터</th><th>그룹</th><th>x + y − 6 = 0까지 거리</th></tr>
+      <tr><td>(1, 3)</td><td>A</td><td>|1 + 3 − 6| / √2 = 2/√2 = √2</td></tr>
+      <tr><td>(3, 1)</td><td>A</td><td>|3 + 1 − 6| / √2 = √2</td></tr>
+      <tr><td>(4, 4)</td><td>B</td><td>|4 + 4 − 6| / √2 = √2</td></tr>
+    </table>
+    <details style="margin-top:14px"><summary>도전 문제: 경계선을 x + y − 5 = 0으로 그으면 어떻게 될까요?</summary><p>(1, 3)과 (3, 1)까지는 1/√2 ≈ 0.71, (4, 4)까지는 3/√2 ≈ 2.12예요. 양쪽 거리가 달라서 마진(작은 쪽)이 0.71밖에 안 돼요. 경계선을 B그룹 쪽으로 밀어 x + y − 6 = 0으로 옮기면 마진이 √2 ≈ 1.41로 넓어져요. 눈대중으로 그은 선은 틀리기 쉬우니 꼭 거리를 계산해 확인해 보세요.</p></details>
+
+    <h3 style="font-size:17px;margin:20px 0 8px">③ 소프트 마진에서는?</h3>
+    <p style="margin:0">소프트 마진에서도 두 점선(±1)은 결정 경계에서 같은 거리에 그어져요. 다만 일부 점이 마진 안으로 들어오거나 반대편으로 넘어가는 것을 허용하기 때문에, <b>양쪽에서 실제로 가장 가까운 점까지의 거리</b>는 서로 다를 수 있어요. 마진 띠 자체는 대칭이지만, 데이터가 그 띠를 꼭 지키지는 않는다는 뜻이에요.</p>
+  </div>
+
+  <div class="key" style="margin-top:16px">
+    <p style="margin:0"><b>한 줄 정리:</b> 하드 마진 SVM의 결정 경계는 양쪽 그룹의 가장 가까운 점들과 <b>똑같이 떨어진 한가운데</b>에 놓여요. 한쪽으로 치우치면 마진을 더 넓힐 여지가 남기 때문이에요. 단, 양쪽 서포트 벡터의 <b>개수</b>는 다를 수 있어요.</p>
+  </div>
+</div>
+
+<script>
+const X=h=>60+h*56;
+const train=[{v:1,c:0},{v:2,c:0},{v:3,c:0},{v:7,c:1},{v:8,c:1},{v:9,c:1}];
+let news=[];
+const tot={A:{ok:0,n:0},B:{ok:0,n:0}};
+const $=id=>document.getElementById(id);
+function shp(x,y,c,r,op){
+  return c===0?`<circle cx="${x}" cy="${y}" r="${r}" fill="#D85A30" opacity="${op}"/>`
+  :`<rect x="${x-r}" y="${y-r}" width="${2*r}" height="${2*r}" rx="2" fill="#1D9E75" opacity="${op}"/>`;
+}
+function row(y,b,title){
+  const m=Math.min(b-3,7-b);
+  let s=`<rect x="${X(b-m)}" y="${y-26}" width="${2*m*56}" height="52" fill="#EF9F27" opacity="0.2"/>`;
+  s+=`<line x1="${X(0)}" y1="${y}" x2="${X(10)}" y2="${y}" stroke="#888780" stroke-width="1"/>`;
+  for(let i=0;i<=10;i++) s+=`<text x="${X(i)}" y="${y+20}" text-anchor="middle" font-size="12" fill="#5f5e5a">${i}</text>`;
+  [b-m,b+m].forEach(v=>s+=`<line x1="${X(v)}" y1="${y-26}" x2="${X(v)}" y2="${y+26}" stroke="#BA7517" stroke-width="1.2" stroke-dasharray="4 3"/>`);
+  s+=`<line x1="${X(b)}" y1="${y-32}" x2="${X(b)}" y2="${y+32}" stroke="#534AB7" stroke-width="3"/>`;
+  train.forEach(p=>s+=shp(X(p.v),y,p.c,8,1));
+  let ok=0;
+  news.forEach(p=>{
+    const good=(p.v>b?1:0)===p.c; if(good) ok++;
+    const xx=X(p.v), yy=y+50+p.j;
+    s+=shp(xx,yy,p.c,5,0.85);
+    if(!good) s+=`<circle cx="${xx}" cy="${yy}" r="9" fill="none" stroke="#E24B4A" stroke-width="2"/>`;
+  });
+  s+=`<text x="60" y="${y-42}" font-size="15" font-weight="700" fill="#22211f">${title}</text>`;
+  s+=`<text x="${60+title.length*15+14}" y="${y-42}" font-size="14" fill="#5f5e5a">경계 ${b.toFixed(1)}시간 · 마진 ${m.toFixed(1)}시간</text>`;
+  if(news.length){
+    const pct=Math.round(ok/news.length*100);
+    const col=pct>=90?'#3B6D11':pct>=70?'#854F0B':'#A32D2D';
+    s+=`<text x="620" y="${y-42}" text-anchor="end" font-size="15" font-weight="700" fill="${col}">이번 정답 ${ok}/${news.length} (${pct}%)</text>`;
+  }
+  return {s,ok};
+}
+function draw(){
+  const b=+$('bA').value;
+  $('bAv').textContent=b.toFixed(1)+'시간';
+  const r1=row(72,b,'경계선 A'), r2=row(210,5,'SVM 경계선');
+  $('sv').innerHTML=r1.s+r2.s;
+  return [r1.ok,r2.ok];
+}
+function showStats(){
+  [['A','accA','cntA'],['B','accB','cntB']].forEach(([k,a,c])=>{
+    const t=tot[k];
+    if(!t.n){$(a).textContent='-';$(c).textContent='아직 새 학생이 없어요';return;}
+    $(a).textContent=Math.round(t.ok/t.n*100)+'%';
+    $(c).textContent=`새 학생 ${t.n}명 중 ${t.ok}명 맞힘`;
+  });
+}
+$('bA').addEventListener('input',()=>{draw();tot.A={ok:0,n:0};tot.B={ok:0,n:0};news=[];draw();showStats();});
+$('nz').addEventListener('input',e=>$('nzv').textContent='±'+(+e.target.value).toFixed(1)+'시간');
+$('addBtn').addEventListener('click',()=>{
+  const nz=+$('nz').value; news=[];
+  for(let i=0;i<20;i++){
+    const c=i%2, base=train.filter(p=>p.c===c)[Math.floor(Math.random()*3)].v;
+    let v=base+(Math.random()*2-1)*nz; v=Math.max(0,Math.min(10,v));
+    news.push({v,c,j:Math.random()*10-5});
+  }
+  const [a,bb]=draw();
+  tot.A.ok+=a;tot.A.n+=20;tot.B.ok+=bb;tot.B.n+=20;showStats();
+});
+$('clearBtn').addEventListener('click',()=>{news=[];tot.A={ok:0,n:0};tot.B={ok:0,n:0};draw();showStats();});
+draw();
+</script>
+</body>
+</html>
