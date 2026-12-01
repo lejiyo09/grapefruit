@@ -36,7 +36,60 @@ export function findImageColumn(t: Table, name = ''): Column | undefined {
 const selectIn = (el: HTMLElement) => (el instanceof HTMLSelectElement ? el : el.querySelector('select'));
 
 // ------------------------------------------------------------------ Import Images
-interface ImportSettings { setKey: string; folder: string }
+interface ImportSettings { setKey: string; folder: string; builtin?: string }
+
+/** 앱에 들어 있는 수업용 이미지 묶음(static/datasets/images/<file>.json + .pack) */
+export const BUILTIN_IMAGE_SETS: Array<{ file: string; title: string; mb: number }> = [
+  { file: 'heritage_train', title: '문화재 이미지 데이터 세트_훈련 (240장, 4종)', mb: 34 },
+  { file: 'heritage_test', title: '문화재 이미지 데이터 세트_테스트 (40장, 4종)', mb: 5 },
+];
+interface PackItem extends ImageItem { preview: [number, number]; jpeg: Record<string, [number, number]>; px: [number, number] }
+
+/**
+ * 수업 이미지 묶음을 받아 Import Images와 같은 형태로 저장소에 넣는다(처음 한 번만 내려받고 이후에는 오프라인).
+ * 묶음은 원본을 Pillow로 미리 줄여 둔 것: 미리보기, 서버 임베더용 JPEG(LANCZOS, q75), SqueezeNet 입력 227×227(무손실).
+ */
+async function loadBuiltinSet(file: string, onProgress: (p: number) => void, signal: AbortSignal): Promise<ImageSet> {
+  const key = `b-${file}`;
+  const existing = await loadSet(key);
+  if (existing) return existing;
+  const base = new URL(`datasets/images/${file}`, document.baseURI).href;
+  const meta = await (await fetch(`${base}.json`, { signal })).json() as { folder: string; bytes: number; items: PackItem[] };
+  const res = await fetch(`${base}.pack`, { signal });
+  if (!res.ok || !res.body) throw new Error('수업 이미지를 내려받지 못했습니다. 인터넷 연결을 확인하세요(처음 한 번만 필요).');
+  const buf = new Uint8Array(meta.bytes);
+  const reader = res.body.getReader();
+  let got = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    buf.set(value, got); got += value.length;
+    onProgress(0.8 * got / meta.bytes);
+  }
+  const part = (r: [number, number], type: string) => new Blob([buf.subarray(r[0], r[0] + r[1])], { type });
+  const items: ImageItem[] = [];
+  for (const [n, it] of meta.items.entries()) {
+    if (signal.aborted) throw new DOMException('취소됨', 'AbortError');
+    // 무손실 WebP → RGB(색 공간 변환 없이 픽셀 그대로)
+    const bmp = await createImageBitmap(part(it.px, 'image/webp'), { colorSpaceConversion: 'none', premultiplyAlpha: 'none' } as ImageBitmapOptions);
+    const w = bmp.width, hh = bmp.height;
+    const c = new OffscreenCanvas(w, hh);
+    const g = c.getContext('2d', { willReadFrequently: true })!;
+    g.drawImage(bmp, 0, 0);
+    const rgba = g.getImageData(0, 0, w, hh).data;
+    bmp.close(); // close 뒤에는 width/height가 0이 되므로 미리 읽어 둔다
+    const px = new Uint8Array(w * hh * 3);
+    for (let i = 0, j = 0; i < rgba.length; i += 4, j += 3) { px[j] = rgba[i]; px[j + 1] = rgba[i + 1]; px[j + 2] = rgba[i + 2]; }
+    const jpeg: Record<number, Blob> = {};
+    for (const [sz, r] of Object.entries(it.jpeg)) jpeg[Number(sz)] = part(r, 'image/jpeg');
+    await saveImage(key, it.path, { preview: part(it.preview, 'image/jpeg'), px, width: it.width, height: it.height, jpeg });
+    items.push({ path: it.path, name: it.name, category: it.category, size: it.size, width: it.width, height: it.height });
+    onProgress(0.8 + 0.2 * (n + 1) / meta.items.length);
+  }
+  const set: ImageSet = { key, folder: meta.folder, created: new Date().toISOString(), items, skipped: [] };
+  await saveSet(set);
+  return set;
+}
 
 let importer: WorkerCompute | null = null;
 
@@ -107,6 +160,10 @@ function registerImportImages() {
     controlsOnly: true,
     defaultSettings: (): ImportSettings => ({ setKey: '', folder: '' }),
     async execute(_in, s: ImportSettings, ctx) {
+      if (s.builtin) {
+        const set = await loadBuiltinSet(s.builtin, (p) => ctx.progress(p), ctx.signal);
+        return { outputs: { data: setToTable(set) }, view: set };
+      }
       if (!s.setKey) return waiting(ctx, '이미지 폴더를 선택하세요.');
       const set = await loadSet(s.setKey);
       if (!set) throw new Error(`'${s.folder || '이미지'}' 폴더가 이 브라우저에 저장되어 있지 않습니다. 폴더를 다시 선택하세요.`);
@@ -125,7 +182,7 @@ function registerImportImages() {
         bar.hidden = false; cancel.hidden = false;
         try {
           const res = await importFiles(files, (d, n) => { status.textContent = `불러오는 중… ${d} / ${n}`; bar.style.setProperty('--p', String(d / n)); }, abort.signal);
-          api.update({ setKey: res.key, folder: res.folder });
+          api.update({ setKey: res.key, folder: res.folder, builtin: '' });
           toast(`${res.items.length}개 이미지를 불러왔습니다.`, { kind: 'success' });
         } catch (e) {
           status.textContent = '';
@@ -138,6 +195,12 @@ function registerImportImages() {
       const fileInput = h('input', { type: 'file', multiple: true, accept: 'image/*', style: 'display:none' });
       fileInput.addEventListener('change', () => { if (fileInput.files?.length) void run([...fileInput.files]); fileInput.value = ''; });
       const cats = set ? new Set(set.items.map((i) => i.category).filter(Boolean)).size : 0;
+      const builtinSel = h('select', null, h('option', { value: '' }, '(선택 안 함)'),
+        ...BUILTIN_IMAGE_SETS.map((b) => h('option', { value: b.file }, `${b.title} · 처음 한 번 ${b.mb}MB`)));
+      builtinSel.value = api.settings.builtin ?? '';
+      builtinSel.addEventListener('change', () => api.update({ builtin: builtinSel.value, setKey: '', folder: '' }));
+      controls.appendChild(box('수업 이미지 (앱 내장)', builtinSel,
+        note('처음 한 번만 내려받고, 그다음부터는 이 브라우저에 저장되어 인터넷 없이 열립니다.')));
       controls.appendChild(box('폴더',
         h('div', { class: 'ctl-file' }, h('span', { class: 'file-name' }, set?.folder || (api.settings.folder ? `${api.settings.folder} (다시 선택 필요)` : '선택된 폴더 없음')),
           button('📁 폴더 선택…', () => dirInput.click(), 'primary'), dirInput, fileInput),

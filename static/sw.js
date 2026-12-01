@@ -28,6 +28,8 @@ self.addEventListener('fetch', (event) => {
   if (req.method !== 'GET') return;
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
+  // 수업 이미지 묶음은 Import Images가 IndexedDB에 풀어 저장하므로 캐시에 중복 저장하지 않는다
+  if (url.pathname.includes('/datasets/images/')) return;
   const networkFirst = req.mode === 'navigate' || url.pathname.endsWith('/version.json') || url.pathname.endsWith('/index.html');
   if (networkFirst) {
     event.respondWith((async () => {
