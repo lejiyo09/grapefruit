@@ -6,6 +6,7 @@ import { parseTable, type ColumnSpec } from '../core/io';
 import { fit, predict, type LearnerSpec, type Model } from '../ml/models';
 import { crossValidate, type Sampling } from '../ml/evaluate';
 import { encode, fitEncoder } from '../ml/encode';
+import { detectOutliers, type OutlierMethod, type OutlierParams } from '../ml/outliers';
 import { kmeans, silhouette, pca, computeDistances, hierarchical, type Metric, type Linkage, type DistMatrix } from '../ml/unsupervised';
 
 import { resizeLanczosRGB, rgbaToRgb } from '../ml/resample';
@@ -87,6 +88,12 @@ export const TASKS: Record<string, (payload: any, progress: Progress, signal: Si
       return { k, labels: r.labels, inertia: r.inertia, silhouette: sil, meanSilhouette: sil ? sil.reduce((a, b) => a + b, 0) / sil.length : NaN };
     });
     return { runs };
+  },
+  outliers: (p: { data: Table; method: OutlierMethod; params: OutlierParams }) => {
+    // One class SVM만 AdaptiveNormalize(표준화)를 추가로 거친다(Orange OneClassSVMLearner.preprocessors)
+    const m = encode(fitEncoder(p.data, p.method === 'svm'), p.data);
+    if (!m.p) throw new Error('이상치를 계산할 수 있는 특징이 없습니다.');
+    return detectOutliers(p.method, m, p.params);
   },
   pca: (p: { data: Table; normalize: boolean }) => {
     const { result, scores, n } = pca(p.data, p.normalize);

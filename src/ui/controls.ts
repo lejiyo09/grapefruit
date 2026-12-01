@@ -85,11 +85,11 @@ export function varCombo(api: Api, key: string, label: string | null, table: Tab
 }
 
 export function kindIcon(c: Column): string {
-  return c.variable.kind === 'continuous' ? 'N' : c.variable.kind === 'discrete' ? 'C' : 'S';
+  return c.variable.time ? 'T' : c.variable.kind === 'continuous' ? 'N' : c.variable.kind === 'discrete' ? 'C' : 'S';
 }
 
 export function varBadge(c: Column): HTMLElement {
-  return h('span', { class: `var-badge ${c.variable.kind}`, title: c.variable.kind === 'continuous' ? '수치형' : c.variable.kind === 'discrete' ? '범주형' : '문자열' }, kindIcon(c));
+  return h('span', { class: `var-badge ${c.variable.time ? 'time' : c.variable.kind}`, title: c.variable.time ? '날짜/시간' : c.variable.kind === 'continuous' ? '수치형' : c.variable.kind === 'discrete' ? '범주형' : '문자열' }, kindIcon(c));
 }
 
 export function emptyMain(main: HTMLElement, msg: string): void {

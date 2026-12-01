@@ -7,7 +7,8 @@ import {
 } from '../core/table';
 import { mean, std, minMax } from '../core/stats';
 import { formatNumber } from '../core/stats';
-import { splitEqFreq } from '../ml/models';
+import { splitEqFreq, fit, predict } from '../ml/models';
+import { parseIsoTime } from '../core/io';
 import { Rng, range } from '../ml/random';
 import { h } from '../ui/dom';
 import { box, checkbox, combo, note, radio, spin, button, varBadge, emptyMain, row } from '../ui/controls';
@@ -323,58 +324,174 @@ registerWidget({
 });
 
 // ------------------------------------------------------------------ Impute
-type ImputeMethod = 'leave' | 'average' | 'value' | 'random' | 'drop';
+/**
+ * Orange OWImpute 재현. 방법 id는 Orange Method 열거형과 대응한다.
+ *  leave=Don't impute, average=Average/Most frequent, asvalue=As a distinct value,
+ *  model=Model-based imputer(simple tree), random=Random values, drop=Remove instances with unknown values,
+ *  value=Fixed values(기본 방법) / Value(개별 설정), default=개별 설정의 "Default (위 기본 방법)"
+ */
+type ImputeMethod = 'leave' | 'average' | 'asvalue' | 'model' | 'random' | 'drop' | 'value';
+type AttrMethod = ImputeMethod | 'default';
+interface AttrSetting { method: AttrMethod; value?: number }
+interface ImputeSettings { method: ImputeMethod; value: number; perAttr: Record<string, AttrSetting>; selectedVar: string }
+const IMPUTE_TITLES: Record<AttrMethod, string> = {
+  default: '기본 방법 따름 (Default)', leave: "대체하지 않음 (Don't impute)", average: '평균/최빈값 (Average/Most frequent)',
+  asvalue: '별도 값으로 (As a distinct value)', model: '모델 기반 (Model-based imputer, simple tree)', random: '무작위 값 (Random values)',
+  drop: '결측 행 제거 (Remove instances with unknown values)', value: '고정값 (Fixed value)',
+};
+
+function imputeColumn(t: Table, c: Column, method: ImputeMethod, value: number, rng: Rng): { cols: Column[]; filled: number } {
+  if (c.variable.kind === 'string' || method === 'leave' || method === 'drop') return { cols: [c], filled: 0 };
+  const d = c.data as Float64Array;
+  const nMissing = d.reduce((n, x) => n + (Number.isNaN(x) ? 1 : 0), 0);
+  const disc = c.variable.kind === 'discrete';
+  const mostFrequent = () => { const cnt = valueCounts(c); return cnt.indexOf(Math.max(...cnt)); };
+  if (method === 'asvalue') {
+    if (disc) {
+      // Orange impute.AsValue: 범주형은 "N/A" 값을 추가해 결측치를 그 값으로 바꾼다
+      const values = [...c.variable.values!, 'N/A'];
+      const na = values.length - 1;
+      return { cols: [{ variable: { ...c.variable, values }, data: Float64Array.from(d, (x) => (Number.isNaN(x) ? na : x)) }], filled: nMissing };
+    }
+    // 수치형은 평균으로 채우고 값이 있었는지를 나타내는 "<이름>_def" 열(undef/def)을 추가한다
+    const m = mean(d);
+    return {
+      cols: [
+        { variable: c.variable, data: Float64Array.from(d, (x) => (Number.isNaN(x) ? m : x)) },
+        { variable: { name: `${c.variable.name}_def`, kind: 'discrete', values: ['undef', 'def'] }, data: Float64Array.from(d, (x) => (Number.isNaN(x) ? 0 : 1)) },
+      ],
+      filled: nMissing,
+    };
+  }
+  if (!nMissing) return { cols: [c], filled: 0 };
+  let out: Float64Array;
+  if (method === 'model') {
+    // Orange OWImpute 기본 학습기: SimpleTreeLearner(min_instances=10, max_depth=10). 다른 특징으로 이 열을 예측한다
+    const others = t.attributes.filter((a) => a !== c && a.variable.kind !== 'string');
+    const sub = makeTable(t.name, others, c, [], t.ids);
+    out = Float64Array.from(d);
+    try {
+      if (!others.length) throw new Error('no features');
+      const model = fit({ type: 'tree', name: 'Simple tree', params: { limitMinLeaf: true, minLeaf: 10, limitDepth: true, maxDepth: 10, limitMinInternal: false, limitMajority: false } }, sub);
+      const miss = range(t.nRows).filter((i) => Number.isNaN(d[i]));
+      const pred = predict(model, takeRows(sub, miss));
+      miss.forEach((r, k) => { out[r] = pred.values[k]; });
+    } catch {
+      const m = disc ? mostFrequent() : mean(d);
+      for (let i = 0; i < out.length; i++) if (Number.isNaN(out[i])) out[i] = m;
+    }
+  } else {
+    let fill: () => number;
+    if (method === 'average') { const m = disc ? mostFrequent() : mean(d); fill = () => m; }
+    else if (method === 'value') fill = () => value;
+    else {
+      const known = d.filter((x) => !Number.isNaN(x));
+      fill = () => (known.length ? known[rng.int(known.length)] : NaN);
+    }
+    out = Float64Array.from(d, (x) => (Number.isNaN(x) ? fill() : x));
+  }
+  return { cols: [{ variable: c.variable, data: out }], filled: nMissing };
+}
+
 registerWidget({
   type: 'transform.impute',
   name: 'Impute',
   category: 'transform',
   abbr: 'Imp',
-  description: '결측치를 평균/최빈값, 고정값, 무작위 값으로 채우거나 해당 행을 제거합니다.',
+  description: '결측치를 평균/최빈값, 고정값, 별도 값, 모델 예측값, 무작위 값으로 채우거나 해당 행을 제거합니다. 열마다 다른 방법을 지정할 수 있습니다.',
   keywords: ['missing', 'nan', '결측치'],
   inputs: [{ id: 'data', name: 'Data', type: 'Data', default: true }],
   outputs: [{ id: 'data', name: 'Data', type: 'Data', default: true }],
-  windowSize: [420, 400],
-  controlsOnly: true,
+  windowSize: [640, 520],
   // Orange 기본값: "Don't impute" (OWImpute._default_method_index = Method.Leave)
-  defaultSettings: () => ({ method: 'leave' as ImputeMethod, value: 0 }),
-  execute(inputs, s: { method: ImputeMethod; value: number }, ctx) {
+  defaultSettings: (): ImputeSettings => ({ method: 'leave', value: 0, perAttr: {}, selectedVar: '' }),
+  execute(inputs, s: ImputeSettings, ctx) {
     const t = tableInput(inputs.data);
     if (!t) return waiting(ctx);
-    if (s.method === 'leave') return { outputs: { data: t } };
-    if (s.method === 'drop') {
-      const keep: number[] = [];
-      for (let i = 0; i < t.nRows; i++) if (t.attributes.every((c) => !Number.isNaN((c.data as Float64Array)[i]))) keep.push(i);
-      return { outputs: { data: takeRows(t, keep) }, view: { removed: t.nRows - keep.length } };
-    }
+    const perAttr = s.perAttr ?? {};
+    const methodOf = (c: Column): [ImputeMethod, number] => {
+      const a = perAttr[c.variable.name];
+      if (a && a.method !== 'default') return [a.method, a.value ?? 0];
+      // 기본 방법의 고정값(Orange FixedValueByType): 범주형은 기본값이 없어 그대로 둔다
+      if (s.method === 'value' && c.variable.kind === 'discrete') return ['leave', 0];
+      return [s.method, s.value];
+    };
     const rng = new Rng(RANDOM_SEED);
     let filled = 0;
-    const attributes = t.attributes.map((c) => {
-      const d = c.data as Float64Array;
-      let fill: () => number;
-      if (s.method === 'average') {
-        if (c.variable.kind === 'discrete') { const cnt = valueCounts(c); const m = cnt.indexOf(Math.max(...cnt)); fill = () => m; }
-        else { const m = mean(d); fill = () => m; }
-      } else if (s.method === 'value') {
-        fill = () => (c.variable.kind === 'discrete' ? 0 : s.value);
-      } else {
-        const known = d.filter((x) => !Number.isNaN(x));
-        fill = () => (known.length ? known[rng.int(known.length)] : NaN);
-      }
-      if (!d.some((x) => Number.isNaN(x))) return c;
-      const out = Float64Array.from(d, (x) => { if (Number.isNaN(x)) { filled++; return fill(); } return x; });
-      return { variable: c.variable, data: out };
-    });
-    return { outputs: { data: { ...t, attributes } }, view: { filled } };
+    const doCol = (c: Column) => { const [m, v] = methodOf(c); const r = imputeColumn(t, c, m, v, rng); filled += r.filled; return r.cols; };
+    const attributes = t.attributes.flatMap(doCol);
+    const classCols = t.classVar ? doCol(t.classVar) : [];
+    let out: Table = { ...t, attributes, classVar: classCols[0] ?? null, metas: [...t.metas, ...classCols.slice(1)] };
+    // 결측 행 제거: 그 방법이 지정된 열에 결측치가 있는 행만 지운다
+    const dropCols = [...t.attributes, ...(t.classVar ? [t.classVar] : [])].filter((c) => c.variable.kind !== 'string' && methodOf(c)[0] === 'drop');
+    let removed = 0;
+    if (dropCols.length) {
+      const keep: number[] = [];
+      for (let i = 0; i < t.nRows; i++) if (dropCols.every((c) => !Number.isNaN((c.data as Float64Array)[i]))) keep.push(i);
+      removed = t.nRows - keep.length;
+      if (removed) out = takeRows(out, keep);
+    }
+    return { outputs: { data: out }, view: { filled, removed } };
   },
-  render({ controls }, api) {
-    controls.appendChild(box('기본 방법', radio(api, 'method', null, [
-      ['leave', "대체하지 않음 (Don't impute)"], ['average', '평균/최빈값 (Average/Most frequent)'], ['value', '고정값 (Fixed value)'],
-      ['random', '무작위 값 (Random values)'], ['drop', '결측 행 제거 (Remove instances with unknown values)']]),
-      api.settings.method === 'value' ? spin(api, 'value', '수치형 고정값', -1e12, 1e12, 0.1) : null,
-      api.settings.method === 'value' ? note('범주형 변수는 첫 번째 값으로 채웁니다.') : null));
-    const v = api.view as { filled?: number; removed?: number } | null;
-    if (v?.filled !== undefined) controls.appendChild(note(`${v.filled}개 값을 채웠습니다.`));
-    if (v?.removed !== undefined) controls.appendChild(note(`${v.removed}개 행을 제거했습니다.`));
+  render({ controls, main }, api: ViewApi<ImputeSettings>) {
+    const s = api.settings;
+    const perAttr = s.perAttr ?? {};
+    controls.appendChild(box('기본 방법 (Default Method)', radio(api, 'method', null, [
+      ['leave', IMPUTE_TITLES.leave], ['average', IMPUTE_TITLES.average], ['asvalue', IMPUTE_TITLES.asvalue], ['model', IMPUTE_TITLES.model],
+      ['random', IMPUTE_TITLES.random], ['drop', IMPUTE_TITLES.drop], ['value', '고정값 (Fixed values)']]),
+      s.method === 'value' ? spin(api, 'value', '수치형 변수 값', -1e12, 1e12, 0.1) : null,
+      s.method === 'value' ? note('범주형 변수는 고정값이 없어 그대로 둡니다(Orange와 같음). 개별 설정에서 값을 고를 수 있습니다.') : null));
+    const v = api.view as { filled: number; removed: number } | null;
+    if (v) controls.appendChild(note(`${v.filled}개 값을 처리했습니다.${v.removed ? ` ${v.removed}개 행을 제거했습니다.` : ''}`));
+
+    const t = tableInput(api.inputs.data);
+    if (!t) { emptyMain(main, '입력 데이터가 없습니다.'); return; }
+    const cols = [...t.attributes, ...(t.classVar ? [t.classVar] : [])].filter((c) => c.variable.kind !== 'string');
+    const label = (c: Column) => {
+      const a = perAttr[c.variable.name];
+      if (!a || a.method === 'default') return '';
+      if (a.method === 'value') return ` → ${c.variable.kind === 'discrete' ? c.variable.values![a.value ?? 0] ?? '?' : cellText({ variable: c.variable, data: Float64Array.of(a.value ?? 0) }, 0)}`;
+      return ` → ${IMPUTE_TITLES[a.method].replace(/ \(.*\)$/, '')}`;
+    };
+    const selName = cols.some((c) => c.variable.name === s.selectedVar) ? s.selectedVar : '';
+    const list = h('div', { class: 'impute-vars' }, ...cols.map((c) => {
+      const miss = (c.data as Float64Array).reduce((n, x) => n + (Number.isNaN(x) ? 1 : 0), 0);
+      return h('div', { class: `impute-var${c.variable.name === selName ? ' sel' : ''}`, onclick: () => api.update({ selectedVar: c.variable.name }) },
+        varBadge(c), h('span', null, `${c.variable.name}${label(c)}`), miss ? h('span', { class: 'muted' }, ` (결측 ${miss})`) : null);
+    }));
+    const sel = cols.find((c) => c.variable.name === selName);
+    const setAttr = (patch: Partial<AttrSetting>) => {
+      if (!sel) return;
+      const cur = perAttr[sel.variable.name] ?? { method: 'default' };
+      api.update({ perAttr: { ...perAttr, [sel.variable.name]: { ...cur, ...patch } } });
+    };
+    let panel: HTMLElement;
+    if (!sel) panel = note('왼쪽 목록에서 변수를 클릭하면 그 변수만 다른 방법으로 처리할 수 있습니다.');
+    else {
+      const cur = perAttr[sel.variable.name] ?? { method: 'default' as AttrMethod };
+      const name = `imp-${api.nodeId}-attr`;
+      const opts = (['default', 'leave', 'average', 'asvalue', 'model', 'random', 'drop', 'value'] as AttrMethod[]).map((m) => h('label', { class: 'ctl-check' },
+        h('input', { type: 'radio', name, checked: cur.method === m, onchange: () => setAttr({ method: m }) }), m === 'value' ? '값 (Value)' : IMPUTE_TITLES[m]));
+      let valueCtl: HTMLElement;
+      if (sel.variable.kind === 'discrete') {
+        const sv = h('select', null, ...sel.variable.values!.map((x, i) => h('option', { value: String(i) }, x)));
+        sv.value = String(cur.value ?? 0);
+        sv.addEventListener('change', () => setAttr({ method: 'value', value: Number(sv.value) }));
+        valueCtl = sv;
+      } else if (sel.variable.time) {
+        const iv = h('input', { type: 'text', value: cellText({ variable: sel.variable, data: Float64Array.of(cur.value ?? 0) }, 0), placeholder: '2018-07-01' });
+        iv.addEventListener('change', () => { const p = parseIsoTime(iv.value.trim()); if (p) setAttr({ method: 'value', value: p[0] }); });
+        valueCtl = iv;
+      } else {
+        const iv = h('input', { type: 'number', step: 'any', value: String(cur.value ?? 0) });
+        iv.addEventListener('change', () => setAttr({ method: 'value', value: Number(iv.value) || 0 }));
+        valueCtl = iv;
+      }
+      panel = h('div', null, h('div', { class: 'ctl-label' }, `${sel.variable.name}의 처리 방법`), h('div', { class: 'ctl-radio' }, ...opts), row('값', valueCtl),
+        button('모두 기본 방법으로 (Restore All to Default)', () => api.update({ perAttr: {} })));
+    }
+    main.appendChild(h('fieldset', { class: 'ctl-box impute-individual' }, h('legend', null, '개별 변수 설정 (Individual Attribute Settings)'),
+      h('div', { class: 'impute-split' }, list, h('div', { class: 'impute-panel' }, panel))));
   },
 });
 

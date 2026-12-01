@@ -353,3 +353,82 @@ function selectionLabels(Z: LinkageMatrix, n: number, s: HCSettings): Int32Array
   s.manual.filter((x) => x < 2 * n - 1).forEach((node, ci) => { for (const l of leavesOf(node)) out[l] = ci; });
   return out;
 }
+
+// ------------------------------------------------------------------ Outliers
+interface OutlierSettings {
+  method: 'svm' | 'covariance' | 'lof' | 'isolation';
+  nu: number; gamma: number;
+  covCont: number; empiricalCovariance: boolean; supportFraction: number;
+  lofCont: number; nNeighbors: number; metric: 'euclidean' | 'manhattan' | 'cosine' | 'jaccard' | 'hamming' | 'minkowski';
+  isfCont: number; replicable: boolean;
+}
+const OUTLIER_METHODS: Array<[OutlierSettings['method'], string]> = [
+  ['svm', 'One class SVM'], ['covariance', 'Covariance Estimator'], ['lof', 'Local Outlier Factor'], ['isolation', 'Isolation Forest'],
+];
+
+registerWidget({
+  type: 'unsupervised.outliers',
+  name: 'Outliers',
+  category: 'unsupervised',
+  abbr: 'Out',
+  description: '이상치를 탐지합니다. 탐지 알고리즘과 민감도(오염 비율)를 고르면 정상치(Inliers)와 이상치(Outliers)를 나눠 출력합니다.',
+  keywords: ['outlier', 'inlier', 'anomaly', '이상치'],
+  inputs: [{ id: 'data', name: 'Data', type: 'Data', default: true }],
+  outputs: [
+    { id: 'inliers', name: 'Inliers', type: 'Data' },
+    { id: 'outliers', name: 'Outliers', type: 'Data', default: true },
+    { id: 'data', name: 'Data', type: 'Data' },
+  ],
+  windowSize: [380, 420],
+  controlsOnly: true,
+  // Orange 기본값(owoutliers.py): LOF, 오염 10%, 이웃 20, Euclidean / SVM nu 50%, gamma 0.01 / 공분산 10%, support 1 / IF 10%
+  defaultSettings: (): OutlierSettings => ({
+    method: 'lof', nu: 50, gamma: 0.01, covCont: 10, empiricalCovariance: false, supportFraction: 1,
+    lofCont: 10, nNeighbors: 20, metric: 'euclidean', isfCont: 10, replicable: false,
+  }),
+  async execute(inputs, s: OutlierSettings, ctx) {
+    const t = tableInput(inputs.data);
+    if (!t) return waiting(ctx);
+    if (!t.attributes.length) throw new Error('특징(feature)이 없습니다.');
+    if (t.attributes.length > 1500 && s.method === 'covariance') throw new Error('특징이 1500개를 넘으면 Covariance Estimator를 쓸 수 없습니다.');
+    const contamination = (s.method === 'covariance' ? s.covCont : s.method === 'lof' ? s.lofCont : s.isfCont) / 100;
+    const res = await ctx.compute<{ outlier: Uint8Array; mahalanobis?: Float64Array }>('outliers', {
+      data: t, method: s.method,
+      params: { contamination, nu: s.nu / 100, gamma: s.gamma, nNeighbors: s.nNeighbors, metric: s.metric,
+        supportFraction: s.empiricalCovariance ? s.supportFraction : null, replicable: s.replicable },
+    });
+    const inl: number[] = [], out: number[] = [];
+    res.outlier.forEach((o, i) => (o ? out : inl).push(i));
+    // Orange: 메타 열 "Outlier"(Yes/No, 이상치=Yes), 공분산 추정기는 "Mahalanobis" 열도 추가
+    const names = new Set(allColumns(t).map((c) => c.variable.name));
+    const unique = (base: string) => { let n = base, i = 1; while (names.has(n)) n = `${base} (${i++})`; names.add(n); return n; };
+    const metas: Column[] = [...t.metas, { variable: { name: unique('Outlier'), kind: 'discrete', values: ['Yes', 'No'] }, data: Float64Array.from(res.outlier, (o) => (o ? 0 : 1)) }];
+    if (res.mahalanobis) metas.push({ variable: { name: unique('Mahalanobis'), kind: 'continuous', decimals: 3 }, data: res.mahalanobis });
+    const annotated = makeTable(t.name, t.attributes, t.classVar, metas, t.ids);
+    return {
+      outputs: { inliers: inl.length ? takeRows(t, inl) : null, outliers: out.length ? takeRows(t, out) : null, data: annotated },
+      view: { n: t.nRows, inliers: inl.length, outliers: out.length },
+    };
+  },
+  render({ controls }, api: ViewApi<OutlierSettings>) {
+    const s = api.settings;
+    const pct = (v: number) => `${v} %`;
+    controls.appendChild(box('방법 (Method)', combo(api, 'method', null, OUTLIER_METHODS)));
+    const params: (HTMLElement | null)[] = [];
+    if (s.method === 'svm') {
+      params.push(slider(api, 'nu', 'Nu', 1, 100, 1, pct), spin(api, 'gamma', '커널 계수 (Kernel coefficient)', 0.01, 10, 0.01));
+    } else if (s.method === 'covariance') {
+      params.push(slider(api, 'covCont', '오염 비율 (Contamination)', 0, 100, 1, pct), checkbox(api, 'empiricalCovariance', 'Support fraction 지정'),
+        s.empiricalCovariance ? spin(api, 'supportFraction', 'Support fraction', 0.1, 10, 0.1) : null);
+    } else if (s.method === 'lof') {
+      params.push(slider(api, 'lofCont', '오염 비율 (Contamination)', 1, 50, 1, pct), spin(api, 'nNeighbors', '이웃 수 (Neighbors)', 1, 100000),
+        combo(api, 'metric', '거리 (Metric)', [['euclidean', 'Euclidean'], ['manhattan', 'Manhattan'], ['cosine', 'Cosine'], ['jaccard', 'Jaccard'], ['hamming', 'Hamming'], ['minkowski', 'Minkowski']]));
+    } else {
+      params.push(slider(api, 'isfCont', '오염 비율 (Contamination)', 0, 100, 1, pct), checkbox(api, 'replicable', '재현 가능한 학습 (Replicable training)'));
+    }
+    controls.appendChild(box('매개변수 (Parameters)', ...params));
+    const v = api.view as { n: number; inliers: number; outliers: number } | null;
+    if (v) controls.appendChild(box('결과', h('div', { class: 'info-text' }, `입력 ${v.n}행 → 정상치 ${v.inliers}행 | 이상치 ${v.outliers}행`),
+      note('이상치로 탐지되어도 실제로는 특이한 정상 값일 수 있으니 Data Table·Scatter Plot으로 꼭 확인하세요.')));
+  },
+});

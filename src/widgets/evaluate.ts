@@ -152,7 +152,8 @@ registerWidget({
   // Orange: Selected Predictions(기본), Predictions, Evaluation Results
   outputs: [{ id: 'selected', name: 'Selected Predictions', type: 'Data', default: true }, { id: 'predictions', name: 'Predictions', type: 'Data' }, { id: 'results', name: 'Evaluation Results', type: 'Results' }],
   windowSize: [960, 560],
-  defaultSettings: () => ({ showProbs: true, selection: [] as number[] }),
+  // target: 성능 점수의 목표 클래스(-1 = Orange "(Average over classes)")
+  defaultSettings: () => ({ showProbs: true, selection: [] as number[], target: -1 }),
   async execute(inputs, s: { selection: number[] }, ctx) {
     const data = tableInput(inputs.data);
     const models = (inputs.predictors as Model[]) ?? [];
@@ -208,11 +209,13 @@ registerWidget({
     if (v.results) {
       const r = v.results;
       const metrics = r.kind === 'classification' ? CLASSIFICATION_METRICS : REGRESSION_METRICS;
+      const target = r.kind === 'classification' ? Math.min(Number(api.settings.target ?? -1), r.classValues!.length - 1) : -1;
+      if (r.kind === 'classification') controls.appendChild(box('성능 점수 목표 클래스 (Target class)', combo(api, 'target', null, [[-1, '(클래스 평균)'], ...r.classValues!.map((cv, i) => [i, cv] as [number, string])])));
       main.appendChild(h('table', { class: 'grid-table scores' },
         h('thead', null, h('tr', null, h('th', null, 'Model'), ...metrics.map((m) => h('th', null, m)))),
         h('tbody', null, ...r.learnerNames.map((n, i) => {
           if (r.errors[i]) return h('tr', null, h('td', null, n), h('td', { colspan: metrics.length, class: 'err' }, r.errors[i]!));
-          const sc = scoreResults(r, i);
+          const sc = scoreResults(r, i, target);
           return h('tr', null, h('td', null, n), ...metrics.map((m) => h('td', { class: 'num' }, fmt3(sc[m]))));
         }))));
     }

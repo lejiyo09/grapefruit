@@ -75,7 +75,7 @@ npm run build      # 타입 검사 + dist/ 빌드
 | Visualize | Scatter Plot, Distributions, Box Plot, Correlations, Heat Map, Tree Viewer |
 | Model | Constant, kNN, Tree, Random Forest, Logistic Regression, Linear Regression, Naive Bayes, Neural Network |
 | Evaluate | Test and Score, Predictions, Confusion Matrix, ROC Analysis |
-| Unsupervised | k-Means, PCA, Distances, Distance Matrix, Hierarchical Clustering |
+| Unsupervised | k-Means, PCA, Distances, Distance Matrix, Hierarchical Clustering, Outliers |
 
 ### 원본(Orange 3)과 맞춘 부분
 
@@ -92,6 +92,14 @@ Orange 소스(`biolab/orange3`)의 설정 기본값과 알고리즘 규칙을 �
 - **Distances**: Euclidean(정규화) / **Hierarchical Clustering**: Ward, 수동 선택, 높이 75%, Top N 3
 - **Scatter Plot**: 점 크기 10, 불투명도 128, 범주형 팔레트 Orange `DefaultRGBColors`
 - 기본 데이터셋 `iris`, `titanic`, `heart_disease`, `housing`, `zoo`는 Orange 원본 `.tab` 파일
+- **Outliers**: LOF(오염 10%, 이웃 20, Euclidean) 기본, One class SVM(nu 50%, γ 0.01) · Covariance Estimator · Isolation Forest. 결과에 `Outlier`(Yes/No) 메타 열. LOF·공분산 추정기는 scikit-learn 1.9와 같은 행을 이상치로 고름(테스트로 확인)
+- **Impute**: 기본 방법(Don't impute 기본) + 변수별 설정(Default, Average, As a distinct value, Model-based(simple tree 10/10), Random, Remove, Value)
+- **날짜/시간 변수**: CSV의 `2018-07-01` 같은 열은 Orange TimeVariable처럼 날짜형(T) 특징으로 읽음
+- **Box Plot**: 사분위수는 `method="midpoint"`, t-검정은 Orange `stat_ttest`, 상자 클릭은 1~3사분위수 범위 행 선택
+
+### 수업 자료(오프라인 내장)
+`예제 ▾` 메뉴의 `[수업]` 템플릿 7개: 선형회귀(전복), 로지스틱 회귀(감귤 평점), 결측치·이상치(제주 성산 날씨), k-Means(인천 연안 택배), 나이브 베이즈(심장 마비), 이미지 분류.
+데이터는 `static/datasets/`에 들어 있어 인터넷 없이 열립니다(감귤·심장·택배·성산 CSV, Abalone `.tab`). File 위젯의 형식·역할 설정은 교과서와 같게 미리 맞춰 두었습니다.
 
 교차검증 폴드 분할과 난수는 scikit-learn과 다르므로 점수는 Orange와 소수점 수준에서 다를 수 있습니다.
 

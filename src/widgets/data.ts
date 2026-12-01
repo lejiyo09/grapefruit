@@ -1,7 +1,7 @@
 /** Data 카테고리: File, Datasets, Data Table, Data Info, Feature Statistics, Save Data */
 import { registerWidget } from '../engine/registry';
 import type { ExecContext, ViewApi } from '../engine/types';
-import { type Table, type Column, newIds, allColumns, describeTable, estimateBytes, formatBytes, takeRows, valueCounts } from '../core/table';
+import { type Table, type Column, newIds, allColumns, describeTable, formatValue, estimateBytes, formatBytes, takeRows, valueCounts } from '../core/table';
 import type { ColumnSpec, ParseResult } from '../core/io';
 import { serializeTable } from '../core/io';
 import { mean, median, minMax, countMissing, coefficientOfVariation, entropy } from '../core/stats';
@@ -14,7 +14,13 @@ import * as db from '../storage/db';
 import { googleSheetCsvUrls, looksLikeHtml, NOT_DATA_MESSAGE, SHEET_ACCESS_MESSAGE } from '../core/remote';
 import { waiting, tableInput } from './common';
 
-export interface BuiltinDataset { file: string; title: string; description: string; rows: number; features: number; target: string }
+export interface BuiltinDataset {
+  file: string; title: string; description: string; rows: number; features: number; target: string;
+  /** 파일 확장자(기본 tab). 수업 자료처럼 원본 CSV를 그대로 넣은 경우 csv */
+  ext?: 'tab' | 'csv';
+  /** 수업(교과서) 자료 묶음 표시 */
+  lesson?: boolean;
+}
 
 /** Orange에 포함된 기본 데이터셋 (Orange/datasets/*.tab 원본) */
 export const BUILTIN_DATASETS: BuiltinDataset[] = [
@@ -23,6 +29,16 @@ export const BUILTIN_DATASETS: BuiltinDataset[] = [
   { file: 'heart_disease', title: 'Heart disease', description: '클리블랜드 심장병 환자 데이터. 결측치 포함.', rows: 303, features: 13, target: '분류 (혈관 협착)' },
   { file: 'housing', title: 'Housing', description: '보스턴 주택 가격(MEDV) 회귀 데이터.', rows: 506, features: 13, target: '회귀 (MEDV)' },
   { file: 'zoo', title: 'Zoo', description: '동물 101종의 특징과 분류(포유류·조류 등). 이름은 메타 변수.', rows: 101, features: 16, target: '분류 (7클래스)' },
+  { file: 'abalone', title: 'Abalone', description: '전복의 성별·크기·무게와 나이테 수(UCI). 선형회귀 수업 자료.', rows: 4177, features: 8, target: '회귀 (Rings)' },
+  // ---- 수업 자료(구글 시트 원본 CSV). 형식·역할은 File 위젯에서 직접 바꾸며 배운다.
+  { file: 'citrus_train', ext: 'csv', lesson: true, title: '감귤 평가 (훈련)', description: '감귤의 맛·신선도·당도·산미 점수와 종합 평가(toevaluation). 로지스틱 회귀 수업 자료.', rows: 310, features: 5, target: '없음 (toevaluation을 target으로)' },
+  { file: 'citrus_test', ext: 'csv', lesson: true, title: '감귤 평가 (테스트)', description: '감귤 평가 테스트 데이터.', rows: 15, features: 5, target: '없음' },
+  { file: 'heart_train', ext: 'csv', lesson: true, title: '심장 마비 (훈련)', description: '환자 건강 정보와 심장 마비 가능성(output). 나이브 베이즈·이상치 수업 자료.', rows: 291, features: 15, target: '없음 (output을 target으로)' },
+  { file: 'heart_test', ext: 'csv', lesson: true, title: '심장 마비 (테스트)', description: '심장 마비 테스트 데이터(output이 비어 있음).', rows: 12, features: 15, target: '없음' },
+  { file: 'parcel_westcoast', ext: 'csv', lesson: true, title: '인천 연안 택배 위치', description: '택배 배송지의 위도·경도. k-Means 군집화 수업 자료.', rows: 371, features: 3, target: '없음' },
+  { file: 'jeju_seongsan_rain', ext: 'csv', lesson: true, title: '제주 성산 강수량', description: '기상청 성산(188) 일별 강수량. 결측치·이상치 수업 자료(2018년 7월분).', rows: 30, features: 2, target: '없음' },
+  { file: 'jeju_seongsan_temp', ext: 'csv', lesson: true, title: '제주 성산 기온', description: '기상청 성산(188) 일별 평균·최고·최저기온(2018년 7월분).', rows: 30, features: 4, target: '없음' },
+  { file: 'jeju_seongsan_sun', ext: 'csv', lesson: true, title: '제주 성산 일조일사', description: '기상청 성산(188) 일별 일조합·일조율(2018년 7월분).', rows: 30, features: 3, target: '없음' },
 ];
 
 const textCache = new Map<string, string>();
@@ -64,7 +80,8 @@ async function fetchDataUrl(url: string, signal: AbortSignal): Promise<{ text: s
 }
 
 export function datasetUrl(file: string): string {
-  return new URL(`datasets/${file}.tab`, document.baseURI).href;
+  const ext = BUILTIN_DATASETS.find((d) => d.file === file)?.ext ?? 'tab';
+  return new URL(`datasets/${file}.${ext}`, document.baseURI).href;
 }
 
 // ------------------------------------------------------------------ File
@@ -127,7 +144,7 @@ registerWidget({
       radio(api, 'source', null, [['builtin', '기본 데이터셋'], ['local', '내 컴퓨터의 파일'], ['url', 'URL']]),
     ));
     if (s.source === 'builtin') {
-      controls.appendChild(box('데이터셋', combo(api, 'dataset', null, BUILTIN_DATASETS.map((d) => [d.file, `${d.title} (${d.rows}행)`]), {
+      controls.appendChild(box('데이터셋', combo(api, 'dataset', null, BUILTIN_DATASETS.map((d) => [d.file, `${d.lesson ? '[수업] ' : ''}${d.title} (${d.rows}행)`]), {
         onChange: (v) => api.update({ dataset: v, overrides: {} }),
       })));
     } else if (s.source === 'local') {
@@ -164,7 +181,7 @@ registerWidget({
       h('thead', null, h('tr', null, h('th', null, '이름'), h('th', null, '타입'), h('th', null, '역할'), h('th', null, '값'))),
       h('tbody', null, ...v.specs.map((sp) => {
         const col = allColumns(v.table).find((c) => c.variable.name === sp.name);
-        const typeSel = h('select', null, ...[['continuous', '수치형 (numeric)'], ['discrete', '범주형 (categorical)'], ['string', '문자열 (text)']].map(([val, l]) => h('option', { value: val }, l)));
+        const typeSel = h('select', null, ...[['continuous', '수치형 (numeric)'], ['discrete', '범주형 (categorical)'], ['string', '문자열 (text)'], ['time', '날짜/시간 (datetime)']].map(([val, l]) => h('option', { value: val }, l)));
         typeSel.value = draft[sp.name]?.kind ?? sp.kind;
         const roleSel = h('select', null, ...[['attribute', 'feature'], ['class', 'target'], ['meta', 'meta'], ['skip', 'skip']].map(([val, l]) => h('option', { value: val }, l)));
         roleSel.value = draft[sp.name]?.role ?? sp.role;
@@ -205,7 +222,7 @@ registerWidget({
     main.appendChild(h('div', { class: 'main-scroll' }, h('table', { class: 'grid-table selectable' },
       h('thead', null, h('tr', null, ...['제목', '행', '변수', '목표', '설명'].map((t) => h('th', null, t)))),
       h('tbody', null, ...BUILTIN_DATASETS.map((d) => h('tr', { class: d.file === api.settings.dataset ? 'sel' : '', onclick: () => api.update({ dataset: d.file }) },
-        h('td', null, d.title), h('td', { class: 'num' }, d.rows), h('td', { class: 'num' }, d.features), h('td', null, d.target), h('td', null, d.description)))))));
+        h('td', null, d.lesson ? `[수업] ${d.title}` : d.title), h('td', { class: 'num' }, d.rows), h('td', { class: 'num' }, d.features), h('td', null, d.target), h('td', null, d.description)))))));
   },
 });
 
@@ -292,6 +309,7 @@ registerWidget({
 });
 
 // ------------------------------------------------------------------ Feature Statistics
+const fmtStat = (r: { col: Column }, x: number) => (r.col.variable.time ? formatValue(r.col.variable, x) : formatNumber(x));
 interface FSRow { col: Column; mean: number; median: number; dispersion: number; min: string; max: string; missing: number; dist: number[] }
 registerWidget({
   type: 'data.featurestats',
@@ -320,7 +338,9 @@ registerWidget({
       const [lo, hi] = minMax(d.filter((x) => !Number.isNaN(x)));
       const bins = new Array<number>(10).fill(0);
       for (const x of d) if (!Number.isNaN(x)) bins[Math.min(9, Math.floor(((x - lo) / (hi - lo || 1)) * 10))]++;
-      return { col: c, mean: mean(d), median: median(d), dispersion: coefficientOfVariation(d), min: formatNumber(lo), max: formatNumber(hi), missing: countMissing(d), dist: bins };
+      // 날짜/시간 변수: Orange처럼 평균·중앙값·최소·최대를 날짜로 보여 주고 분산도는 비운다
+      const fmt = (x: number) => (c.variable.time ? formatValue(c.variable, x) : formatNumber(x));
+      return { col: c, mean: mean(d), median: median(d), dispersion: c.variable.time ? NaN : coefficientOfVariation(d), min: fmt(lo), max: fmt(hi), missing: countMissing(d), dist: bins };
     });
     const sel = s.selected.filter((n) => t.attributes.some((c) => c.variable.name === n));
     const reduced = sel.length ? { ...t, attributes: t.attributes.filter((c) => sel.includes(c.variable.name)) } : null;
@@ -351,8 +371,8 @@ registerWidget({
           onclick: () => { if (!isAttr) return; if (sel.has(name)) sel.delete(name); else sel.add(name); api.update({ selected: [...sel] }); },
         },
         h('td', null, varBadge(r.col)), h('td', null, name), h('td', null, r.dist.length ? spark(r) : ''),
-        h('td', { class: 'num' }, Number.isNaN(r.mean) ? ((r as any).modeLabel ?? '') : formatNumber(r.mean)),
-        h('td', { class: 'num' }, Number.isNaN(r.median) ? '' : formatNumber(r.median)),
+        h('td', { class: 'num' }, Number.isNaN(r.mean) ? ((r as any).modeLabel ?? '') : fmtStat(r, r.mean)),
+        h('td', { class: 'num' }, Number.isNaN(r.median) ? '' : fmtStat(r, r.median)),
         h('td', { class: 'num' }, Number.isNaN(r.dispersion) ? '' : formatNumber(r.dispersion)),
         h('td', { class: 'num' }, r.min), h('td', { class: 'num' }, r.max),
         h('td', { class: 'num' }, `${r.missing} (${t.nRows ? ((r.missing / t.nRows) * 100).toFixed(0) : 0}%)`));

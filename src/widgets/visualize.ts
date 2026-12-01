@@ -1,9 +1,9 @@
 /** Visualize 카테고리: Scatter Plot, Distributions, Box Plot, Correlations, Heat Map */
 import { registerWidget } from '../engine/registry';
 import type { ViewApi } from '../engine/types';
-import { type Table, type Column, allColumns, findColumn, takeRows, makeTable, rowsByIds } from '../core/table';
+import { type Table, type Column, allColumns, findColumn, takeRows, makeTable, rowsByIds, formatValue } from '../core/table';
 import {
-  mean, std, minMax, sortedFinite, quantileSorted, pearson, spearman, formatNumber,
+  mean, std, minMax, sortedFinite, pearson, spearman, formatNumber,
   tTestP, fTestP, chi2P, formatP,
 } from '../core/stats';
 import { encode, fitEncoder } from '../ml/encode';
@@ -91,8 +91,17 @@ registerWidget({
       return [lo - pad, hi + pad];
     };
     const [x0, x1] = range(xc, xd), [y0, y1] = range(yc, yd);
-    const discTicks = (c: Column) => (isDisc(c) ? c.variable.values!.map((v, i) => [i, v] as [number, string]) : undefined);
-    p.axes({ lo: x0, hi: x1, label: xName, ticks: discTicks(xc) }, { lo: y0, hi: y1, label: yName, ticks: discTicks(yc) });
+    // 날짜/시간 축: 하루 단위로 보기 좋은 눈금을 고르고 날짜로 표시한다
+    const timeTicks = (c: Column, lo: number, hi: number, px: number): Array<[number, string]> => {
+      const DAY = 86400, span = Math.max(1, hi - lo), want = Math.max(2, Math.floor(px / 90));
+      const steps = [3600, 6 * 3600, DAY, 2 * DAY, 7 * DAY, 14 * DAY, 30 * DAY, 91 * DAY, 182 * DAY, 365 * DAY];
+      const step = steps.find((st) => span / st <= want) ?? 365 * DAY * Math.ceil(span / (365 * DAY) / want);
+      const out: Array<[number, string]> = [];
+      for (let t = Math.ceil(lo / step) * step; t <= hi; t += step) out.push([t, formatValue(c.variable, t)]);
+      return out;
+    };
+    const discTicks = (c: Column, lo: number, hi: number, px: number) => (isDisc(c) ? c.variable.values!.map((v, i) => [i, v] as [number, string]) : c.variable.time ? timeTicks(c, lo, hi, px) : undefined);
+    p.axes({ lo: x0, hi: x1, label: xName, ticks: discTicks(xc, x0, x1, p.pw) }, { lo: y0, hi: y1, label: yName, ticks: discTicks(yc, y0, y1, p.ph * 1.6) });
     const sx = p.scaleX(x0, x1), sy = p.scaleY(y0, y1);
     // 지터: 범주형 축은 항상 약간 흩뿌린다(Orange와 동일하게 겹침 방지)
     let seed = 12345;
@@ -299,6 +308,12 @@ registerWidget({
 });
 
 // ------------------------------------------------------------------ Box Plot
+/** Orange BoxData: np.nanquantile(col, q, method="midpoint") (정렬된 배열) */
+function midQuantile(sorted: ArrayLike<number>, q: number): number {
+  const pos = q * (sorted.length - 1);
+  return (sorted[Math.floor(pos)] + sorted[Math.ceil(pos)]) / 2;
+}
+
 registerWidget({
   type: 'visualize.boxplot',
   name: 'Box Plot',
@@ -318,11 +333,22 @@ registerWidget({
     // 변수나 그룹을 바꾸면 이전 선택은 쓰지 않는다
     const sel = new Set(s.selectionFor === `${vName}|${gName}` ? s.selection ?? [] : []);
     const rows: number[] = [];
+    // 수치형: Orange ContDataRange처럼 선택한 그룹의 1사분위수~3사분위수 범위 안의 행만 고른다
+    const ranges = new Map<number, [number, number]>();
+    if (c && sel.size && isCont(c)) {
+      const groups = new Map<number, number[]>();
+      for (let i = 0; i < t.nRows; i++) {
+        const g = gc ? (gc.data[i] as number) : 0, v = c.data[i] as number;
+        if (Number.isNaN(g) || Number.isNaN(v) || !sel.has(`${g}`)) continue;
+        (groups.get(g) ?? groups.set(g, []).get(g)!).push(v);
+      }
+      for (const [g, vals] of groups) { const so = sortedFinite(vals); ranges.set(g, [midQuantile(so, 0.25), midQuantile(so, 0.75)]); }
+    }
     if (c && sel.size) for (let i = 0; i < t.nRows; i++) {
       const g = gc ? (gc.data[i] as number) : 0;
       const v = c.data[i] as number;
       if (Number.isNaN(g) || Number.isNaN(v)) continue;
-      if (sel.has(isCont(c) ? `${g}` : `${g}:${v}`)) rows.push(i);
+      if (isCont(c)) { const r = ranges.get(g); if (r && v >= r[0] && v <= r[1]) rows.push(i); } else if (sel.has(`${g}:${v}`)) rows.push(i);
     }
     return { outputs: selectionOutputs(t, rows) };
   },
@@ -341,7 +367,7 @@ registerWidget({
     (gEl.querySelector('select') as HTMLSelectElement).value = gName;
     controls.appendChild(box('하위 그룹', gEl, checkbox(api, 'showMean', '평균 ± 표준편차 표시', { rerun: false })));
     controls.appendChild(box('선택', h('div', { class: 'info-text' }, `${sel.size}개 선택`), button('선택 해제', () => api.update({ selection: [] })),
-      note('상자(범주형은 막대 조각)를 클릭하면 그 행들을 Selected Data로 출력합니다. Shift+클릭: 추가')));
+      note('상자를 클릭하면 그 그룹의 1~3사분위수 범위 행을(범주형은 막대 조각의 행을) Selected Data로 출력합니다. Shift+클릭: 추가')));
     controls.querySelectorAll('input[type=checkbox]').forEach((el) => el.addEventListener('change', () => api.rerender()));
     const c = findColumn(t, vName);
     if (!c) return;
@@ -369,7 +395,7 @@ registerWidget({
       groups.forEach((vals, g) => {
         if (!vals.length) return;
         const sorted = sortedFinite(vals);
-        const q1 = quantileSorted(sorted, 0.25), q2 = quantileSorted(sorted, 0.5), q3 = quantileSorted(sorted, 0.75);
+        const q1 = midQuantile(sorted, 0.25), q2 = midQuantile(sorted, 0.5), q3 = midQuantile(sorted, 0.75);
         const yc = sy(G - g - 0.5), bh = Math.min(36, (sy(0) - sy(1)) * 0.5);
         const col = gc ? discreteColor(g, 0.6) : 'rgba(70,190,250,0.6)';
         // 수염: Orange처럼 최소~최대
@@ -385,8 +411,17 @@ registerWidget({
           ctx.beginPath(); ctx.moveTo(sx(m - sd), yc + bh / 2 + 5); ctx.lineTo(sx(m + sd), yc + bh / 2 + 5); ctx.stroke();
           ctx.fillStyle = '#4fc3f7'; ctx.beginPath(); ctx.arc(sx(m), yc + bh / 2 + 5, 3.5, 0, Math.PI * 2); ctx.fill();
         }
-        ctx.fillStyle = p.fg; ctx.textAlign = 'left'; ctx.textBaseline = 'bottom';
-        ctx.fillText(`중앙값 ${formatNumber(q2)} · n=${vals.length}`, sx(q3) + 6, yc - 2);
+        // Orange처럼 상자 위에 "그룹: 평균 ± 표준편차", 아래에 1사분위수·중앙값·3사분위수를 적는다
+        const m = mean(vals), sd = std(vals);
+        ctx.fillStyle = p.fg; ctx.textAlign = 'center'; ctx.textBaseline = 'bottom';
+        ctx.fillText(`${gc ? `${groupLabels[g]}: ` : ''}${m.toFixed(2)} ± ${sd.toFixed(1)}`, sx(m), yc - bh / 2 - 2);
+        ctx.font = '11px system-ui, sans-serif'; ctx.textBaseline = 'top';
+        const qy = yc + bh / 2 + (s.showMean ? 10 : 3);
+        const qs: Array<[number, number]> = [[q1, sx(q1)], [q2, sx(q2)], [q3, sx(q3)]];
+        // 글자가 겹치지 않게 최소 간격을 둔다
+        for (let k = 1; k < 3; k++) qs[k][1] = Math.max(qs[k][1], qs[k - 1][1] + ctx.measureText(formatNumber(qs[k - 1][0])).width / 2 + ctx.measureText(formatNumber(qs[k][0])).width / 2 + 4);
+        for (const [v, x] of qs) ctx.fillText(formatNumber(v), x, qy);
+        ctx.font = '12px system-ui, sans-serif';
         if (sel.has(`${g}`)) { ctx.strokeStyle = '#ffd34d'; ctx.lineWidth = 3; ctx.strokeRect(p.m.l + 2, yc - bh / 2 - 6, p.pw - 4, bh + 14); }
       });
       plotCanvas = p.canvas;
@@ -395,15 +430,16 @@ registerWidget({
         const g = G - 1 - Math.floor(((y - p.m.t) / p.ph) * G);
         return g >= 0 && g < G && groups[g]?.length ? `${g}` : null;
       };
-      // 검정: 2그룹 t-검정(Welch 아님, Orange는 scipy.stats.ttest_ind 기본=등분산), 3그룹 이상 ANOVA
+      // 검정: 2그룹은 Orange owboxplot.stat_ttest(모분산을 쓰는 Welch t, Welch–Satterthwaite 자유도), 3그룹 이상 ANOVA
       const nonEmpty = groups.filter((g) => g.length > 1);
       if (gc && nonEmpty.length === 2) {
         const [a, b] = nonEmpty;
         const na = a.length, nb2 = b.length;
-        const va = std(a, 1) ** 2, vb = std(b, 1) ** 2;
-        const sp = ((na - 1) * va + (nb2 - 1) * vb) / (na + nb2 - 2);
-        const tt = (mean(a) - mean(b)) / Math.sqrt(sp * (1 / na + 1 / nb2));
-        stat.textContent = `Student's t: ${formatNumber(Math.abs(tt), 3)} (${formatP(tTestP(tt, na + nb2 - 2))})`;
+        const va = std(a, 0) ** 2, vb = std(b, 0) ** 2;
+        const pooled = va / na + vb / nb2;
+        const df = pooled ** 2 / ((va / na) ** 2 / (na - 1) + (vb / nb2) ** 2 / (nb2 - 1));
+        const tt = Math.abs(mean(a) - mean(b)) / Math.sqrt(pooled);
+        stat.textContent = pooled > 0 ? `Student's t: ${formatNumber(tt, 3)} (${formatP(tTestP(tt, df))}, N=${na + nb2})` : '';
       } else if (gc && nonEmpty.length > 2) {
         const all = nonEmpty.flat();
         const gm = mean(all);

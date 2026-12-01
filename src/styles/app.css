@@ -231,6 +231,7 @@ input[type=range] { accent-color: var(--accent); width: 100%; }
 .var-badge.continuous { background: #e46a6a; }
 .var-badge.discrete { background: #5fa8e8; }
 .var-badge.string { background: #9aa0aa; }
+.var-badge.time { background: #67c27a; }
 
 /* ---------- 표 ---------- */
 .grid-table, .kv-table, .domain-editor { border-collapse: collapse; width: 100%; font-size: 13px; }
@@ -390,3 +391,13 @@ input[type=range] { accent-color: var(--accent); width: 100%; }
 .pp-head { display: flex; align-items: center; gap: 8px; }
 .pp-line { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 2px 0; }
 .pp-line .ctl-label { min-width: 70px; }
+/* Impute 개별 변수 설정 */
+.impute-individual { height: 100%; box-sizing: border-box; }
+.impute-split { display: flex; gap: 12px; min-height: 0; height: calc(100% - 20px); }
+.impute-vars { flex: 1 1 50%; overflow: auto; border: 1px solid var(--border, #444); border-radius: 6px; min-height: 160px; }
+.impute-var { display: flex; align-items: center; gap: 6px; padding: 4px 8px; cursor: pointer; font-size: 13px; }
+.impute-var:hover { background: rgba(127,127,127,0.12); }
+.impute-var.sel { background: var(--accent-bg, rgba(255,140,90,0.25)); }
+.impute-var .muted { opacity: 0.6; }
+.impute-panel { flex: 1 1 50%; overflow: auto; }
+.impute-panel .ctl-radio { display: flex; flex-direction: column; gap: 2px; margin: 6px 0; }

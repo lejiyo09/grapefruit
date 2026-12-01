@@ -20,6 +20,11 @@ export interface Variable {
   values?: string[];
   /** continuous 전용: 표시할 소수 자릿수 */
   decimals?: number;
+  /**
+   * continuous 전용: 날짜/시간 변수(Orange TimeVariable). 값은 1970-01-01 UTC 기준 초.
+   * Orange처럼 내부적으로는 수치형이라 모든 알고리즘에서 그대로 쓸 수 있다.
+   */
+  time?: 'date' | 'datetime' | 'time';
 }
 
 export type ColumnData = Float64Array | string[];
@@ -98,8 +103,18 @@ export function formatValue(v: Variable, x: number | string): string {
   if (typeof x === 'string') return x === '' ? '?' : x;
   if (Number.isNaN(x)) return '?';
   if (v.kind === 'discrete') return v.values?.[x] ?? '?';
+  if (v.time) return formatTime(x, v.time);
   const d = v.decimals ?? 3;
   return Number.isInteger(x) && d <= 3 ? String(x) : x.toFixed(d);
+}
+
+const pad2 = (n: number) => String(n).padStart(2, '0');
+/** 초 단위 시각 → ISO 형식 문자열(Orange TimeVariable.repr_val과 같은 모양) */
+export function formatTime(sec: number, kind: 'date' | 'datetime' | 'time' = 'datetime'): string {
+  const d = new Date(Math.round(sec * 1000));
+  const date = `${d.getUTCFullYear()}-${pad2(d.getUTCMonth() + 1)}-${pad2(d.getUTCDate())}`;
+  const time = `${pad2(d.getUTCHours())}:${pad2(d.getUTCMinutes())}:${pad2(d.getUTCSeconds())}`;
+  return kind === 'date' ? date : kind === 'time' ? time : `${date} ${time}`;
 }
 
 export function cellText(c: Column, i: number): string {

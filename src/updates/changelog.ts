@@ -14,6 +14,26 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: '0.4.0',
+    date: '2026-12-01',
+    title: '수업 템플릿 7개 · Outliers 위젯 · 수업 데이터 오프라인 내장',
+    summary: '교과서 PDF와 같은 워크플로 템플릿 7개를 예제 메뉴에 넣었고, 수업 데이터를 앱에 내장해 인터넷 없이도 열립니다. 이상치를 찾는 Outliers 위젯과 Impute 변수별 설정, 날짜형 변수가 생겼습니다.',
+    added: [
+      '[수업] 템플릿: 선형회귀(전복), 로지스틱 회귀(감귤 평점), 결측치, 이상치(제주 성산 날씨), k-Means(인천 연안 택배), 나이브 베이즈(심장 마비), 이미지 분류',
+      '수업 데이터 내장(오프라인): 감귤 평가 훈련/테스트, 심장 마비 훈련/테스트, 인천 연안 택배 위치, 제주 성산 강수량·기온·일조일사, Abalone',
+      'Outliers 위젯: Local Outlier Factor · Isolation Forest · Covariance Estimator · One class SVM (Orange 기본값, Inliers/Outliers/Data 출력)',
+      'Impute 개별 변수 설정(Individual Attribute Settings): 변수마다 고정값 · 평균 · 별도 값 · 모델 기반 · 무작위 · 행 제거',
+      '날짜/시간(T) 변수: 2018-07-01 같은 열을 날짜형으로 읽고 Feature Statistics · Scatter Plot에서 날짜로 표시',
+      'Predictions: 성능 점수 목표 클래스(Target class) 선택',
+    ],
+    improved: [
+      'Box Plot: Orange처럼 "그룹: 평균 ± 표준편차"와 사분위수 숫자 표시, 사분위수는 midpoint 방식, 상자 클릭 시 1~3사분위수 범위의 행 선택',
+    ],
+    fixed: [
+      "Box Plot의 Student's t 값이 Orange와 조금 다르던 문제(Orange는 모분산 기반 Welch 식)",
+    ],
+  },
+  {
     version: '0.3.2',
     date: '2026-11-16',
     title: 'Preprocess 위젯 · 링크 편집 · Box Plot 출력',

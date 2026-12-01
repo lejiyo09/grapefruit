@@ -9,7 +9,7 @@
  *
  * Orange .tab 3줄 헤더(이름 / 타입 / 플래그)와 단일 헤더 접두어("C#age", "cD#iris")도 지원한다.
  */
-import { type Column, type Role, type Table, type Variable, makeTable } from './table';
+import { type Column, type Role, type Table, type Variable, makeTable, formatValue } from './table';
 
 export const MISSING = new Set(['?', 'nan', '.', '', 'NA', '~']);
 const DISCRETE_MAX_VALUES = 3; // == 2 + nan (Orange)
@@ -103,9 +103,46 @@ function decimalsOf(values: string[]): number {
   return Math.min(d, 5);
 }
 
+/**
+ * ISO 8601 날짜/시간 해석(Orange TimeVariable.parse_exact_iso가 받는 형식들).
+ * 성공하면 [UTC 기준 초, 종류], 아니면 null.
+ */
+const ISO_RE = /^(\d{4})-(\d{2})-(\d{2})(?:[ T](\d{2}):(\d{2})(?::(\d{2})(?:\.(\d+))?)?)?$|^(\d{4})(\d{2})(\d{2})$|^(\d{2}):(\d{2})(?::(\d{2}))?$/;
+export function parseIsoTime(v: string): [number, 'date' | 'datetime' | 'time'] | null {
+  const m = ISO_RE.exec(v);
+  if (!m) return null;
+  if (m[11] !== undefined) {
+    const hh = +m[11], mi = +m[12], ss = +(m[13] ?? 0);
+    if (hh > 23 || mi > 59 || ss > 59) return null;
+    return [hh * 3600 + mi * 60 + ss, 'time'];
+  }
+  const y = +(m[1] ?? m[8]), mo = +(m[2] ?? m[9]), d = +(m[3] ?? m[10]);
+  if (mo < 1 || mo > 12 || d < 1 || d > 31) return null;
+  const hh = +(m[4] ?? 0), mi = +(m[5] ?? 0), ss = +(m[6] ?? 0), frac = m[7] ? Number(`0.${m[7]}`) : 0;
+  if (hh > 23 || mi > 59 || ss > 59) return null;
+  const ms = Date.UTC(y, mo - 1, d, hh, mi, ss);
+  if (new Date(ms).getUTCDate() !== d) return null; // 2월 30일 같은 날짜 거부
+  return [ms / 1000 + frac, m[4] !== undefined ? 'datetime' : 'date'];
+}
+
+/** 열의 값이 모두(결측치 제외) 날짜/시간이면 Orange처럼 TimeVariable로 본다 */
+function timeColumn(trimmed: string[]): Column['variable']['time'] | null {
+  let kind: 'date' | 'datetime' | 'time' | null = null, any = false;
+  for (const v of trimmed) {
+    if (MISSING.has(v)) continue;
+    const p = parseIsoTime(v);
+    if (!p) return null;
+    any = true;
+    if (kind === null) kind = p[1];
+    else if (kind !== p[1]) kind = kind === 'time' || p[1] === 'time' ? null : 'datetime';
+    if (kind === null) return null;
+  }
+  return any ? kind : null;
+}
+
 export interface ColumnSpec {
   name: string;
-  kind: 'continuous' | 'discrete' | 'string' | 'auto';
+  kind: 'continuous' | 'discrete' | 'string' | 'time' | 'auto';
   role: Role | 'skip';
   values?: string[];
 }
@@ -120,6 +157,16 @@ export function buildColumn(name: string, raw: string[], kind: ColumnSpec['kind'
     if (disc) { k = 'discrete'; discreteSet = disc; } else {
       k = trimmed.every((v) => MISSING.has(v) || NUM_RE.test(v)) ? 'continuous' : 'string';
     }
+    // Orange guess_data_type: 수치형이 아니면(범주형으로 판단됐더라도) 날짜/시간인지 다시 확인한다
+    if (k !== 'continuous' && timeColumn(trimmed)) k = 'time';
+  }
+  if (k === 'time') {
+    const data = new Float64Array(trimmed.length);
+    for (let i = 0; i < trimmed.length; i++) {
+      const p = MISSING.has(trimmed[i]) ? null : parseIsoTime(trimmed[i]);
+      data[i] = p ? p[0] : NaN;
+    }
+    return { variable: { name, kind: 'continuous', time: timeColumn(trimmed) ?? 'datetime', decimals: 0 }, data };
   }
   if (k === 'continuous') {
     const data = new Float64Array(trimmed.length);
@@ -167,7 +214,7 @@ const TYPE_TOKENS: Record<string, ColumnSpec['kind']> = {
   c: 'continuous', continuous: 'continuous', n: 'continuous', numeric: 'continuous',
   d: 'discrete', discrete: 'discrete',
   s: 'string', string: 'string', text: 'string',
-  t: 'string', time: 'string',
+  t: 'time', time: 'time',
 };
 const FLAG_TOKENS: Record<string, Role | 'skip'> = {
   class: 'class', c: 'class', meta: 'meta', m: 'meta', ignore: 'skip', i: 'skip', weight: 'skip', w: 'skip',
@@ -210,7 +257,8 @@ export function inferSpecs(rows: string[][]): { specs: ColumnSpec[]; dataStart: 
     for (const ch of m[1]) {
       if (ch === 'C') kind = 'continuous';
       else if (ch === 'D') kind = 'discrete';
-      else if (ch === 'S' || ch === 'T') kind = 'string';
+      else if (ch === 'S') kind = 'string';
+      else if (ch === 'T') kind = 'time';
       else if (ch === 'c') role = 'class';
       else if (ch === 'm') role = 'meta';
       else if (ch === 'i') role = 'skip';
@@ -263,7 +311,7 @@ export function parseTable(text: string, name: string, overrides?: Record<string
     let role = s.role;
     // 자동 추론으로 문자열이 된 열은 Orange처럼 메타로 보낸다.
     if (col.variable.kind === 'string' && role !== 'meta') role = 'meta';
-    finalSpecs.push({ ...s, kind: col.variable.kind, role });
+    finalSpecs.push({ ...s, kind: col.variable.time ? 'time' : col.variable.kind, role });
     if (role === 'class') {
       if (classVar) { warnings.push(`목표 변수는 하나만 지원합니다. '${s.name}'은 메타로 이동했습니다.`); metas.push(col); }
       else classVar = col;
@@ -284,7 +332,7 @@ export function serializeTable(t: Table, format: 'csv' | 'tab'): string {
   const lines: string[] = [];
   lines.push(cols.map((c) => escapeField(c.variable.name, delim)).join(delim));
   if (format === 'tab') {
-    lines.push(cols.map((c) => (c.variable.kind === 'continuous' ? 'c' : c.variable.kind === 'discrete' ? 'd' : 's')).join(delim));
+    lines.push(cols.map((c) => (c.variable.time ? 'time' : c.variable.kind === 'continuous' ? 'c' : c.variable.kind === 'discrete' ? 'd' : 's')).join(delim));
     lines.push(cols.map((c) => (c === t.classVar ? 'class' : t.metas.includes(c) ? 'meta' : '')).join(delim));
   }
   const miss = format === 'tab' ? '?' : '';
@@ -293,7 +341,7 @@ export function serializeTable(t: Table, format: 'csv' | 'tab'): string {
       const x = c.data[i];
       if (typeof x === 'string') return escapeField(x, delim);
       if (Number.isNaN(x)) return miss;
-      return escapeField(c.variable.kind === 'discrete' ? c.variable.values![x] : String(x), delim);
+      return escapeField(c.variable.kind === 'discrete' ? c.variable.values![x] : c.variable.time ? formatValue(c.variable, x) : String(x), delim);
     }).join(delim));
   }
   return lines.join('\n') + '\n';
