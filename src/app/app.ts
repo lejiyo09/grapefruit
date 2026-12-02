@@ -113,6 +113,12 @@ export function startApp(root: HTMLElement): void {
 
   root.append(header, h('div', { class: 'workspace' }, palette, canvas.el), status, winHost);
 
+  // 애드온이 같은 종류의 위젯 설정을 한꺼번에 바꿀 때(예: 임베딩 서버 동의, SqueezeNet으로 바꾸기)
+  window.addEventListener('grapefruit:update-nodes', (ev) => {
+    const { type, patch } = (ev as CustomEvent<{ type: string; patch: Record<string, unknown> }>).detail;
+    for (const n of wf.nodes.values()) if (n.type === type) wf.updateSettings(n.id, patch);
+  });
+
   // ---------------- 튜토리얼 ----------------
   const tutorial = new TutorialPanel({
     wf, canvas, windows, root,

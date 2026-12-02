@@ -305,8 +305,9 @@ input[type=range] { accent-color: var(--accent); width: 100%; }
 /* ---------- 상태 표시줄 · 토스트 ---------- */
 .statusbar { background: var(--bg-2); border-top: 1px solid var(--line); padding: 4px 12px; font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .toasts { position: fixed; right: 16px; bottom: 36px; z-index: 3000; display: flex; flex-direction: column; gap: 8px; max-width: min(420px, calc(100vw - 32px)); }
-.toast { display: flex; align-items: center; gap: 10px; background: var(--bg-3); border: 1px solid var(--line); border-left: 4px solid var(--info); border-radius: 8px; padding: 8px 8px 8px 12px; box-shadow: var(--shadow); }
-.toast span { flex: 1; }
+.toast { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; background: var(--bg-3); border: 1px solid var(--line); border-left: 4px solid var(--info); border-radius: 8px; padding: 8px 8px 8px 12px; box-shadow: var(--shadow); }
+.toast span { flex: 1 1 220px; min-width: 0; }
+.toast .btn { white-space: nowrap; }
 .toast.error { border-left-color: var(--err); }
 .toast.success { border-left-color: var(--ok); }
 

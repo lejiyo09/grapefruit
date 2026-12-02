@@ -44,15 +44,15 @@ export function download(filename: string, content: string | Blob, mime = 'text/
 }
 
 let toastHost: HTMLElement | null = null;
-export function toast(msg: string, opts: { kind?: 'info' | 'error' | 'success'; action?: { label: string; run: () => void }; timeout?: number } = {}): () => void {
+export function toast(msg: string, opts: { kind?: 'info' | 'error' | 'success'; action?: { label: string; run: () => void }; actions?: Array<{ label: string; run: () => void }>; timeout?: number } = {}): () => void {
   if (!toastHost) { toastHost = h('div', { class: 'toasts', role: 'status', 'aria-live': 'polite' }); document.body.appendChild(toastHost); }
   const close = () => el.remove();
   const el = h('div', { class: `toast ${opts.kind ?? 'info'}` },
     h('span', null, msg),
-    opts.action ? h('button', { class: 'btn small primary', onclick: () => { opts.action!.run(); close(); } }, opts.action.label) : null,
+    ...[...(opts.action ? [opts.action] : []), ...(opts.actions ?? [])].map((a, i) => h('button', { class: `btn small${i === 0 ? ' primary' : ''}`, onclick: () => { a.run(); close(); } }, a.label)),
     h('button', { class: 'icon-btn', title: '닫기', 'aria-label': '닫기', onclick: close }, '×'));
   toastHost.appendChild(el);
-  const t = opts.timeout ?? (opts.action ? 0 : 4000);
+  const t = opts.timeout ?? (opts.action || opts.actions?.length ? 0 : 4000);
   if (t) setTimeout(close, t);
   return close;
 }

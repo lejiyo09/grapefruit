@@ -14,6 +14,17 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: '0.5.1',
+    date: '2026-12-02',
+    title: '이미지 임베딩이 멈춰 있던 문제 해결',
+    summary: 'Image Embedding(Inception v3)이 이미지 전송 동의를 기다리며 멈춰 있을 때, 화면에 [동의하고 계산] / [SqueezeNet(오프라인)으로] 버튼이 떠서 한 번에 해결할 수 있습니다.',
+    fixed: [
+      '이미지 분류 예제를 열면 Image Embedding이 동의를 기다리며 멈춰 뒤의 위젯이 모두 비어 있던 문제',
+      '동의를 위젯마다 따로 체크해야 하던 불편: 한 번 동의하면 이 브라우저의 모든 Image Embedding에 적용',
+      '임베딩 서버에 연결하지 못하면(오프라인, 학교망 차단) SqueezeNet으로 바꾸는 버튼 표시',
+    ],
+  },
+  {
     version: '0.5.0',
     date: '2026-12-01',
     title: '배우기: 단계별 튜토리얼 · 학습 자료 · 수업 이미지 내장',

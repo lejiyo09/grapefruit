@@ -311,6 +311,32 @@ export const SERVER_SIZES = [...new Set(EMBEDDERS.filter((e) => !e.local).map((e
 
 interface EmbedSettings { imageAttr: string; embedder: string; consent: boolean; serverUrl: string }
 
+/** 서버 임베더 전송 동의: 한 번 동의하면 이 브라우저의 모든 Image Embedding 위젯에 적용 */
+const LS_CONSENT = 'grapefruit.embedConsent';
+const hasGlobalConsent = () => { try { return localStorage.getItem(LS_CONSENT) === '1'; } catch { return false; } };
+const setGlobalConsent = (v: boolean) => { try { if (v) localStorage.setItem(LS_CONSENT, '1'); else localStorage.removeItem(LS_CONSENT); } catch { /* 무시 */ } };
+/** 캔버스의 모든 Image Embedding 위젯 설정을 바꾸고 다시 실행(app.ts가 처리) */
+const updateAllEmbeddings = (patch: Partial<EmbedSettings>) =>
+  window.dispatchEvent(new CustomEvent('grapefruit:update-nodes', { detail: { type: 'image.embedding', patch } }));
+let consentAsked = false, serverFailAsked = false;
+function askConsent(name: string): void {
+  if (consentAsked) return;
+  consentAsked = true;
+  toast(`${name}은(는) Orange처럼 사진을 줄여서 Orange 임베딩 서버(류블랴나 대학교)로 보내 계산해요. 인터넷이 필요해요.`, {
+    actions: [
+      { label: '동의하고 계산', run: () => { setGlobalConsent(true); updateAllEmbeddings({ consent: true }); } },
+      { label: 'SqueezeNet(오프라인)으로', run: () => updateAllEmbeddings({ embedder: 'squeezenet' }) },
+    ],
+  });
+}
+function offerSqueezeNet(): void {
+  if (serverFailAsked) return;
+  serverFailAsked = true;
+  toast('임베딩 서버에 연결하지 못했어요. 인터넷 없이 이 기기에서 계산하는 SqueezeNet으로 바꿀까요?', {
+    kind: 'error', actions: [{ label: 'SqueezeNet으로 바꾸기', run: () => { serverFailAsked = false; updateAllEmbeddings({ embedder: 'squeezenet' }); } }],
+  });
+}
+
 function registerImageEmbedding() {
   registerWidget({
     type: 'image.embedding',
@@ -329,7 +355,10 @@ function registerImageEmbedding() {
       const t = tableInput(inputs.images);
       if (!t) return waiting(ctx, 'Import Images의 출력을 연결하세요.');
       const emb = EMBEDDERS.find((e) => e.id === s.embedder) ?? EMBEDDERS[1];
-      if (!emb.local && !s.consent) return waiting(ctx, `${emb.name}은(는) Orange처럼 이미지를 임베딩 서버로 보내 계산합니다. 위젯 창에서 전송에 동의하거나 SqueezeNet (local)을 고르세요.`);
+      if (!emb.local && !s.consent && !hasGlobalConsent()) {
+        askConsent(emb.name);
+        return waiting(ctx, `${emb.name}은(는) 사진을 임베딩 서버로 보내 계산해요. 아래 알림에서 [동의하고 계산]을 누르거나, 위젯 창에서 SqueezeNet (local)을 고르세요.`);
+      }
       const ic = findImageColumn(t, s.imageAttr);
       if (!ic) throw new Error('이미지 경로가 들어 있는 문자열 열이 없습니다.');
       const refs = ic.data as string[];
@@ -390,6 +419,7 @@ function registerImageEmbedding() {
           endpoint = r.endpoint;
         } catch (e) {
           if (ctx.signal.aborted || (e as Error).name === 'AbortError') throw e;
+          offerSqueezeNet();
           throw new Error(`${(e as Error).message}\n\n인터넷 연결을 확인하세요. 배포 주소에서 쓰는 경우 Render에 /embed-api/* → ${ORANGE_EMBEDDING_SERVER}* 재작성(Rewrite) 규칙이 필요할 수 있습니다(README 참고). 인터넷 없이 쓰려면 SqueezeNet (local)을 고르세요.`);
         }
         await Promise.all(saves);
@@ -423,13 +453,16 @@ function registerImageEmbedding() {
       const e = EMBEDDERS.find((x) => x.id === api.settings.embedder) ?? EMBEDDERS[1];
       controls.appendChild(note(e.description));
       if (!e.local) {
-        const consent = h('input', { type: 'checkbox', checked: api.settings.consent });
-        consent.addEventListener('change', () => api.update({ consent: consent.checked }));
+        const consent = h('input', { type: 'checkbox', checked: api.settings.consent || hasGlobalConsent() });
+        consent.addEventListener('change', () => {
+          setGlobalConsent(consent.checked);
+          if (consent.checked) updateAllEmbeddings({ consent: true }); else api.update({ consent: false });
+        });
         const url = h('input', { type: 'url', value: api.settings.serverUrl, placeholder: ORANGE_EMBEDDING_SERVER });
         url.addEventListener('change', () => api.update({ serverUrl: url.value.trim() }));
         controls.appendChild(box('임베딩 서버',
           note(`${e.name}은(는) Orange와 똑같이 이미지를 ${e.size}×${e.size}로 줄인 JPEG를 Orange 임베딩 서버(${ORANGE_EMBEDDING_SERVER}, 류블랴나 대학교 바이오랩)로 보내 계산합니다. 인터넷이 필요하며, 개인정보가 담긴 사진(얼굴 등)은 보내기 전에 확인하세요.`, api.settings.consent ? 'info' : 'warn'),
-          h('label', { class: 'ctl-check' }, consent, h('span', null, '이미지를 임베딩 서버로 보내는 데 동의합니다')),
+          h('label', { class: 'ctl-check' }, consent, h('span', null, '이미지를 임베딩 서버로 보내는 데 동의합니다 (이 브라우저의 모든 Image Embedding에 적용)')),
           h('details', null, h('summary', { class: 'small muted' }, '고급: 다른 서버 주소'), url,
             note('비워 두면 이 앱 주소의 /embed-api/(프록시) → Orange 서버 순서로 연결합니다.'))));
       } else {
