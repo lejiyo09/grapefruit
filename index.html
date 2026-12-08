@@ -11,6 +11,13 @@
     <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png" />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
+    <!-- gh-pages-redirect:start -->
+    <script>
+      // GitHub Pages가 main 브랜치 루트를 그대로 배포하면 이 파일(빌드 전 개발용)이 열린다.
+      // 빌드된 앱은 dist/ 폴더에 있으므로 그쪽으로 넘긴다. (빌드할 때 이 블록은 빠진다)
+      if (location.hostname.endsWith('.github.io')) location.replace('dist/' + location.search + location.hash);
+    </script>
+    <!-- gh-pages-redirect:end -->
   </head>
   <body>
     <div id="app"></div>

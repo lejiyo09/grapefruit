@@ -41,6 +41,15 @@ function mirrorOutput(): Plugin {
   };
 }
 
+/** 루트 index.html의 GitHub Pages 이동 코드는 빌드 결과에서 뺀다 */
+function stripPagesRedirect(): Plugin {
+  return {
+    name: 'grapefruit-strip-pages-redirect',
+    apply: 'build',
+    transformIndexHtml: (html) => html.replace(/\s*<!-- gh-pages-redirect:start -->[\s\S]*?<!-- gh-pages-redirect:end -->/, ''),
+  };
+}
+
 /** 이미지 임베딩 서버 프록시(/embed-api/* → Orange 임베딩 서버). 브라우저 CORS 제한을 피한다 */
 const embedProxy = {
   '/embed-api': { target: 'https://api.garaza.io', changeOrigin: true, rewrite: (p: string) => p.replace(/^\/embed-api/, '') },
@@ -63,7 +72,7 @@ export default defineConfig({
     sourcemap: false,
     chunkSizeWarningLimit: 400,
   },
-  plugins: [versionFile(), mirrorOutput()],
+  plugins: [stripPagesRedirect(), versionFile(), mirrorOutput()],
   test: {
     environment: 'node',
     include: ['tests/**/*.test.ts'],

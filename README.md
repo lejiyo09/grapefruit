@@ -27,6 +27,11 @@ npm run build      # 타입 검사 + dist/ 빌드
 빌드할 때 `dist/version.json`이 만들어지고(커밋 해시 포함), 열려 있는 앱이 이를 확인해 **새 버전 배포 알림**을 띄웁니다.
 `vite.config.ts`의 `base: './'` 덕분에 GitHub Pages 같은 하위 경로 배포에서도 그대로 동작합니다.
 
+### GitHub Pages (main 브랜치 루트 배포)
+Pages 설정이 **Deploy from a branch → main / (root)** 인 경우를 위해 빌드 결과 `dist/`를 저장소에 함께 커밋합니다.
+루트 `index.html`(빌드 전 개발용)은 `*.github.io`에서 열리면 `dist/`로 넘겨 주고, 이 코드는 빌드 결과에서는 빠집니다.
+**코드를 바꾼 뒤에는 `npm run build`를 하고 `dist/`까지 함께 커밋**해야 Pages에 반영됩니다. `.nojekyll`로 Jekyll 처리를 끕니다.
+
 ## 업데이트 센터 (업데이트 위젯)
 
 상단 오른쪽 **🔔 업데이트** 버튼.
