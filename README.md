@@ -57,6 +57,7 @@ npm run build      # 타입 검사 + dist/ 빌드
 - 검증: 독립 NumPy 참조 구현(`scripts/ref-squeezenet.py`)과 최대 오차 1.3e-5
 - **서버 임베더**(Inception v3 · VGG-16/19 · Painters · DeepLoc · openface): Orange와 같은 임베딩 서버(`https://api.garaza.io/`)로 `POST /image/<모델>?machine=…&session=…&retry=…` 요청, 본문은 모델 입력 크기로 LANCZOS 축소한 JPEG(Orange `ImageLoader.load_image_bytes`와 같은 방식). 위젯에서 전송 동의를 해야 보냄
 - 브라우저는 다른 도메인 서버를 CORS로 막을 수 있어 **같은 주소 프록시 `/embed-api/*`** 를 먼저 씁니다.
+  - GitHub Pages: 프록시를 둘 수 없어 Orange 서버로 직접 연결합니다. 서버가 브라우저 요청(CORS)을 막으면 SqueezeNet(오프라인)으로 바꾸라는 알림이 뜹니다.
   - Render Static Site: `render.yaml`에 재작성 규칙 포함. 대시보드로 만든 서비스라면 **Settings → Redirects/Rewrites**에 `Source: /embed-api/*`, `Destination: https://api.garaza.io/*`, `Action: Rewrite` 추가
   - Web Service(`server.mjs`)와 `npm run dev`/`preview`에는 프록시 내장
 - 이미지는 원본 대신 미리보기와 227×227 축소본만 IndexedDB에 저장하고, 계산한 임베딩은 이미지별로 캐시합니다.
